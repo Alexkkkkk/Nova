@@ -3,6 +3,8 @@ package com.nova.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nova.app.ui.NovaApp
 import com.nova.app.ui.theme.NovaTheme
@@ -12,8 +14,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            NovaTheme {
-                val vm: ChatViewModel = viewModel()
+            val vm: ChatViewModel = viewModel()
+            val themeMode by vm.themeMode.collectAsState()
+            NovaTheme(themeMode) {
                 NovaApp(vm)
             }
         }
