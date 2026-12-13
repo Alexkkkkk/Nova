@@ -28,6 +28,23 @@ jobs:
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
 
+      # Статический анализ не блокирует сборку: предупреждения видны в PR,
+      # но красный CI из-за них не появляется.
+      - name: Lint
+        continue-on-error: true
+        run: ./gradlew --no-daemon lint
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-lint-report
+          path: |
+            app/build/reports/lint-results*.html
+            app/build/reports/lint-results*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
