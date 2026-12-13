@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NovaApp(vm: ChatViewModel) {
+fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
     val conversations by vm.conversations.collectAsState()
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
@@ -421,7 +421,11 @@ fun NovaApp(vm: ChatViewModel) {
     if (showSettings) {
         SettingsDialog(
             vm = vm,
-            onDismiss = { showSettings = false }
+            onDismiss = { showSettings = false },
+            onCheckForUpdates = {
+                showSettings = false
+                onCheckForUpdates()
+            }
         )
     }
 }
@@ -472,7 +476,11 @@ fun MarkdownText(markdown: String) {
 }
 
 @Composable
-fun SettingsDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
+fun SettingsDialog(
+    vm: ChatViewModel,
+    onDismiss: () -> Unit,
+    onCheckForUpdates: () -> Unit
+) {
     val currentTheme by vm.themeMode.collectAsState()
     var baseUrl by remember { mutableStateOf(vm.currentBaseUrl()) }
     var model by remember { mutableStateOf(vm.currentModel()) }
@@ -525,6 +533,9 @@ fun SettingsDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
                     label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ") },
                     singleLine = true
                 )
+                TextButton(onClick = onCheckForUpdates) {
+                    Text("Проверить обновления")
+                }
             }
         },
         confirmButton = {
