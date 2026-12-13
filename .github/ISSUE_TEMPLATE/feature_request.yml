@@ -1,0 +1,34 @@
+name: 💡 Идея / фича
+description: Предложить улучшение Nova
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Задача
+      description: Какую проблему это решит?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Область
+      options:
+        - label: UI / Compose
+        - label: Сеть / API-провайдеры
+        - label: Хранение (Room / DataStore)
+        - label: Автообновление / релизы
+        - label: CI / инфраструктура

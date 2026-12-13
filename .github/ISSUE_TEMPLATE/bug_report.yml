@@ -1,0 +1,58 @@
+name: 🐞 Баг-репорт
+description: Сообщить об ошибке в приложении Nova
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Пожалуйста, не прикладывайте API-ключи и другие секреты.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Что произошло
+      description: Краткое описание ошибки и ожидаемого поведения
+      placeholder: При открытии чата приложение закрывается…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть Nova
+        2. Ввести сообщение
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Nova
+      description: Настройки → «О приложении», либо имя APK из Releases
+      placeholder: 0.2.2
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и версия Android
+      placeholder: Pixel 6, Android 14
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Провайдер API и модель
+      description: Без ключа — только название провайдера и модель
+      placeholder: DeepSeek, deepseek-chat
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи / скриншоты
+      description: Если возможно — `adb logcat` или скриншот. Удалите из логов ключи.
+      render: shell
+    validations:
+      required: false

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 Документация и roadmap
+    url: https://github.com/Alexkkkkk/Nova/blob/main/docs/roadmap.md
+    about: План развития проекта и текущие задачи
