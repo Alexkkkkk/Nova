@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.db.ConversationEntity
+import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.NovaDatabase
 import com.nova.app.network.OpenAiClient
 import kotlinx.coroutines.Dispatchers
@@ -35,10 +36,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val currentConversationId = MutableStateFlow<Long?>(null)
-    val currentConversationId: StateFlow<Long?> = currentConversationId
+    private val _currentConversationId = MutableStateFlow<Long?>(null)
+    val currentConversationId: StateFlow<Long?> = _currentConversationId
 
-    val messages: StateFlow<List<UiMessage>> = currentConversationId
+    val messages: StateFlow<List<UiMessage>> = _currentConversationId
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList())
             else dao.observeMessages(id).map { list ->
@@ -67,19 +68,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newConversation() {
-        currentConversationId.value = null
+        _currentConversationId.value = null
         _error.value = null
     }
 
     fun openConversation(id: Long) {
-        currentConversationId.value = id
+        _currentConversationId.value = id
         _error.value = null
     }
 
     fun deleteConversation(conversation: ConversationEntity) {
         viewModelScope.launch {
             dao.deleteConversation(conversation)
-            if (currentConversationId.value == conversation.id) currentConversationId.value = null
+            if (_currentConversationId.value == conversation.id) _currentConversationId.value = null
         }
     }
 
@@ -95,7 +96,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            var convId = currentConversationId.value
+            var convId = _currentConversationId.value
             if (convId == null) {
                 convId = dao.insertConversation(
                     ConversationEntity(
@@ -104,16 +105,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         updatedAt = System.currentTimeMillis()
                     )
                 )
-                currentConversationId.value = convId
+                _currentConversationId.value = convId
             }
-            val cid = convId
+            val cid: Long = convId
             val now = System.currentTimeMillis()
             dao.insertMessage(
                 MessageEntity(conversationId = cid, role = "user", content = content, createdAt = now)
             )
             dao.touch(cid, now)
 
-            val history = dao.getMessages(cid).map { it.role to it.content }
+            val history: List<Pair<String, String>> = dao.getMessages(cid).map { it.role to it.content }
 
             _busy.value = true
             _error.value = null
