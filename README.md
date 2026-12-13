@@ -27,6 +27,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 - 🎤 **Голосовой ввод** через `RecognizerIntent` (ru-RU)
 - 📝 **Markdown** в ответах модели (Markwon)
 - 🔑 **Настройки подключения**: Base URL, API-ключ, модель — в `EncryptedSharedPreferences` (AES-256)
+- 🐙 **GitHub**: подключение fine-grained token и создание/обновление файла отдельным commit через GitHub API
 - 🔄 **Автообновление** из GitHub Releases (проверка при запуске, скачивание APK, установка)
 - 🤖 **CI/CD**: сборка debug-APK на каждый push/PR, подписанный релиз по тегу `v*`
 
@@ -37,6 +38,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 | Язык / UI | Kotlin 2.0.21, Jetpack Compose, Material 3 |
 | Сборка | Gradle 8.9, AGP 8.7.3, JDK 17, `minSdk 26`, `targetSdk 35` |
 | Сеть | OkHttp 4.12, ручной SSE-разбор потока |
+| GitHub | GitHub REST API, fine-grained token в EncryptedSharedPreferences |
 | Хранение | Room 2.6 (KSP), DataStore Preferences, EncryptedSharedPreferences |
 | Разметка | Markwon 4.6 |
 
@@ -49,6 +51,7 @@ Nova/
 │   ├── data/                      # SettingsRepository, ThemeRepository, Room (db/)
 │   ├── ai/LocalAiEngine.kt         # автономный AI-слой без внешних сервисов
 │   ├── network/OpenAiClient.kt    # необязательный клиент Chat Completions API
+│   ├── network/GitHubClient.kt    # проверка токена и коммит файла через GitHub REST API
 │   ├── ui/                        # NovaApp.kt (Compose), theme/Theme.kt
 │   ├── update/AutoUpdater.kt      # автообновление через GitHub Releases
 │   └── viewmodel/ChatViewModel.kt # состояние чата, работа с БД
@@ -88,6 +91,17 @@ cd Nova
 
 > ⚠️ В автономном режиме сетевые запросы к AI-провайдерам не выполняются. При подключении внешнего
 > провайдера ключ не хранится в репозитории и запросы идут напрямую с устройства к выбранному серверу.
+
+### Отправка кода в GitHub
+
+Откройте **Настройки (шестерёнка) → GitHub · подключить и отправить код** и добавьте fine-grained personal access token,
+ограниченный нужным репозиторием и разрешением **Contents: Read and write**. Nova проверит токен,
+сохранит его в шифрованных настройках Android и будет обращаться прямо к `api.github.com`.
+Укажите `owner/repo`, ветку (необязательно), путь, сообщение коммита и содержимое файла. Перед
+отправкой приложение покажет подтверждение; можно создать новый файл или обновить существующий.
+Редактор можно заполнить последним ответом Nova (один fenced code block извлекается автоматически), затем проверить и при необходимости поправить код.
+Лимит Nova — 1 MiB на файл за один commit. Токен можно отключить и удалить из хранилища приложения.
+Подробности и ограничения — в [`docs/github-integration.md`](docs/github-integration.md).
 
 ### Учебная собственная модель
 
@@ -140,7 +154,9 @@ OpenAI-compatible `/v1/chat/completions` endpoint — DeepSeek, OpenAI, OpenRout
 
 Features: SSE streaming chat, Room-backed conversation history, dark/light/system theme, voice input,
 Markdown rendering, encrypted local storage of the API key, GitHub-Releases auto-update, and CI that
-builds a debug APK on every push plus a signed release on `v*` tags.
+builds a debug APK on every push plus a signed release on `v*` tags. Nova can also create or update a
+single file in a GitHub repository as a commit using a user-provided fine-grained token stored in
+Android encrypted preferences. The code editor can be prefilled from the latest assistant reply for review before publishing.
 
 The repository also contains an experimental PyTorch PROTEUS dynamic-LoRA training package at
 `training/proteus/`. It is not currently wired into Android inference; see [`docs/proteus.md`](docs/proteus.md).
