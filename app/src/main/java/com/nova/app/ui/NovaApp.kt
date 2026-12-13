@@ -7,31 +7,48 @@ import android.widget.TextView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,11 +60,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.nova.app.R
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.ui.theme.ThemeMode
 import com.nova.app.viewmodel.ChatViewModel
@@ -80,6 +106,31 @@ fun NovaApp(vm: ChatViewModel) {
         if (!spoken.isNullOrBlank()) input = spoken
     }
 
+    val sendMessage: () -> Unit = {
+        val message = input.trim()
+        if (message.isNotEmpty() && !busy) {
+            vm.send(message)
+            input = ""
+        }
+    }
+    val startVoiceInput: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите…")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            vm.showError(
+                "Голосовой ввод недоступен: на устройстве нет приложения распознавания речи"
+            )
+        }
+    }
+
     LaunchedEffect(messages.size, streaming) {
         val count = messages.size + if (streaming != null) 1 else 0
         if (count > 0) listState.animateScrollToItem(count - 1)
@@ -97,7 +148,11 @@ fun NovaApp(vm: ChatViewModel) {
                 TextButton(onClick = {
                     vm.newConversation()
                     scope.launch { drawerState.close() }
-                }) { Text("+ Новый чат") }
+                }) {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Новый чат")
+                }
                 LazyColumn {
                     items(conversations, key = { it.id }) { conv ->
                         Row(
@@ -122,7 +177,11 @@ fun NovaApp(vm: ChatViewModel) {
                                 )
                             }
                             IconButton(onClick = { vm.deleteConversation(conv) }) {
-                                Text("✕")
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_delete),
+                                    contentDescription = "Удалить чат",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -131,19 +190,58 @@ fun NovaApp(vm: ChatViewModel) {
         }
     ) {
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
-                    title = { Text("Nova") },
+                    title = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF18244B), Color(0xFF3533A6))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.nova_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(29.dp)
+                                )
+                            }
+                            Text(
+                                text = "Nova",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Text("☰", style = MaterialTheme.typography.titleLarge)
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = "Открыть историю чатов"
+                            )
                         }
                     },
                     actions = {
                         IconButton(onClick = { showSettings = true }) {
-                            Text("⚙️", style = MaterialTheme.typography.titleLarge)
+                            Icon(
+                                painterResource(R.drawable.ic_settings),
+                                contentDescription = "Настройки"
+                            )
                         }
-                    }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
                 )
             }
         ) { padding ->
@@ -166,15 +264,88 @@ fun NovaApp(vm: ChatViewModel) {
                     state = listState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (messages.isEmpty() && streaming == null) {
                         item {
-                            Text(
-                                "Начните диалог 👋\nНастройте API-ключ (⚙️) и отправьте первое сообщение.",
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillParentMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(88.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.radialGradient(
+                                                listOf(
+                                                    Color(0xFF39309A),
+                                                    Color(0xFF20264B),
+                                                    MaterialTheme.colorScheme.surface
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.nova_mark),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(62.dp)
+                                    )
+                                }
+                                Spacer(Modifier.height(24.dp))
+                                Text(
+                                    text = "Что обсудим?",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Спросите Nova о чём угодно — от новых идей до сложных задач.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (!vm.hasApiKey()) {
+                                    Spacer(Modifier.height(22.dp))
+                                    FilledTonalButton(onClick = { showSettings = true }) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_settings),
+                                            contentDescription = null
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Настроить API-ключ")
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = "Добавьте ключ провайдера, чтобы начать диалог",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                } else {
+                                    Spacer(Modifier.height(18.dp))
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        SuggestionChip(
+                                            onClick = { input = "Помоги придумать идею для проекта" },
+                                            label = { Text("Найти идею") }
+                                        )
+                                        SuggestionChip(
+                                            onClick = { input = "Объясни сложную тему простыми словами" },
+                                            label = { Text("Объяснить тему") }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     items(messages, key = { it.id }) { msg ->
@@ -186,50 +357,62 @@ fun NovaApp(vm: ChatViewModel) {
                         }
                     }
                     if (busy && streaming == null) {
-                        item { Text("Печатает…", modifier = Modifier.padding(16.dp)) }
+                        item {
+                            Text(
+                                "Nova печатает…",
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Сообщение…") },
+                        placeholder = { Text("Напишите Nova…") },
+                        trailingIcon = {
+                            IconButton(onClick = startVoiceInput) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_mic),
+                                    contentDescription = "Голосовой ввод",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f),
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { sendMessage() }),
                         maxLines = 5
                     )
-                    IconButton(
-                        onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                )
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите…")
-                            }
-                            try {
-                                voiceLauncher.launch(intent)
-                            } catch (e: ActivityNotFoundException) {
-                                vm.showError(
-                                    "Голосовой ввод недоступен: на устройстве нет приложения распознавания речи"
-                                )
-                            }
-                        },
-                        modifier = Modifier.padding(start = 4.dp)
-                    ) { Text("🎤", style = MaterialTheme.typography.titleLarge) }
-                    Button(
-                        onClick = {
-                            vm.send(input)
-                            input = ""
-                        },
+                    Spacer(Modifier.width(10.dp))
+                    FilledIconButton(
+                        onClick = { sendMessage() },
                         enabled = !busy && input.isNotBlank(),
-                        modifier = Modifier.padding(start = 4.dp)
-                    ) { Text("➤") }
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_send),
+                            contentDescription = "Отправить"
+                        )
+                    }
                 }
             }
         }
@@ -252,13 +435,13 @@ fun MessageBubble(msg: UiMessage) {
     ) {
         Column(
             modifier = Modifier
-                .width(320.dp)
+                .widthIn(max = 320.dp)
                 .background(
                     color = if (isUser) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(18.dp)
                 )
-                .padding(12.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
             if (isUser) {
                 Text(msg.content)
