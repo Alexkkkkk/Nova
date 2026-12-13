@@ -106,6 +106,9 @@ python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
 Подробности и ограничения учебной конфигурации — в [`training/README.md`](training/README.md).
 Практические решения для запуска на телефоне — в [`docs/mobile-inference.md`](docs/mobile-inference.md):
 MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-cache и chunked loading.
+Экспериментальная идея генеративных весов SeedLM описана в [`docs/seedlm.md`](docs/seedlm.md);
+её бюджет можно оценить командой `python -m training.seedlm_profile`. Это исследовательская
+гипотеза, а не готовая замена llama.cpp/MNN.
 
 ### CI и релизы
 
