@@ -1,0 +1,151 @@
+package com.nova.app.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.nova.app.data.SettingsRepository
+import com.nova.app.data.db.ConversationEntity
+import com.nova.app.data.db.NovaDatabase
+import com.nova.app.network.OpenAiClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class UiMessage(
+    val id: Long,
+    val role: String,
+    val content: String
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val dao = NovaDatabase.get(app).chatDao()
+    private val settings = SettingsRepository.get(app)
+    private val client = OpenAiClient()
+
+    val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val currentConversationId = MutableStateFlow<Long?>(null)
+    val currentConversationId: StateFlow<Long?> = currentConversationId
+
+    val messages: StateFlow<List<UiMessage>> = currentConversationId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList())
+            else dao.observeMessages(id).map { list ->
+                list.map { UiMessage(it.id, it.role, it.content) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _streaming = MutableStateFlow<String?>(null)
+    val streaming: StateFlow<String?> = _streaming
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
+
+    fun currentBaseUrl(): String = settings.baseUrl
+    fun currentModel(): String = settings.model
+    fun hasApiKey(): Boolean = settings.hasApiKey
+
+    fun saveSettings(baseUrl: String, model: String, apiKey: String) {
+        if (baseUrl.isNotBlank()) settings.baseUrl = baseUrl.trim()
+        if (model.isNotBlank()) settings.model = model.trim()
+        if (apiKey.isNotBlank()) settings.apiKey = apiKey.trim()
+    }
+
+    fun newConversation() {
+        currentConversationId.value = null
+        _error.value = null
+    }
+
+    fun openConversation(id: Long) {
+        currentConversationId.value = id
+        _error.value = null
+    }
+
+    fun deleteConversation(conversation: ConversationEntity) {
+        viewModelScope.launch {
+            dao.deleteConversation(conversation)
+            if (currentConversationId.value == conversation.id) currentConversationId.value = null
+        }
+    }
+
+    fun clearError() {
+        _error.value = null
+    }
+
+    fun send(text: String) {
+        val content = text.trim()
+        if (content.isEmpty() || _busy.value) return
+        if (!settings.hasApiKey) {
+            _error.value = "Сначала укажите API-ключ в настройках (⚙️)"
+            return
+        }
+        viewModelScope.launch {
+            var convId = currentConversationId.value
+            if (convId == null) {
+                convId = dao.insertConversation(
+                    ConversationEntity(
+                        title = content.take(40),
+                        createdAt = System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                currentConversationId.value = convId
+            }
+            val cid = convId
+            val now = System.currentTimeMillis()
+            dao.insertMessage(
+                MessageEntity(conversationId = cid, role = "user", content = content, createdAt = now)
+            )
+            dao.touch(cid, now)
+
+            val history = dao.getMessages(cid).map { it.role to it.content }
+
+            _busy.value = true
+            _error.value = null
+            val sb = StringBuilder()
+            _streaming.value = ""
+            withContext(Dispatchers.IO) {
+                client.stream(
+                    baseUrl = settings.baseUrl,
+                    apiKey = settings.apiKey,
+                    model = settings.model,
+                    messages = history,
+                    onDelta = { delta ->
+                        sb.append(delta)
+                        _streaming.value = sb.toString()
+                    },
+                    onDone = { },
+                    onError = { msg -> _error.value = msg }
+                )
+            }
+            if (sb.isNotEmpty()) {
+                dao.insertMessage(
+                    MessageEntity(
+                        conversationId = cid,
+                        role = "assistant",
+                        content = sb.toString(),
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+                dao.touch(cid, System.currentTimeMillis())
+            }
+            _streaming.value = null
+            _busy.value = false
+        }
+    }
+}
