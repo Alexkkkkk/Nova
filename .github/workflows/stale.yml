@@ -1,0 +1,28 @@
+name: "Stale Issues and PRs"
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-stale: 30
+          days-before-close: 14
+          stale-issue-message: "Эта задача неактивна 30 дней. Если она ещё актуальна — снимите метку `stale` или напишите комментарий."
+          stale-pr-message: "Этот PR неактивен 30 дней. Если работа продолжается — снимите метку `stale` или напишите комментарий."
+          close-issue-message: "Закрыто автоматически из-за неактивности. Откройте заново, если задача ещё актуальна."
+          close-pr-message: "Закрыто автоматически из-за неактивности. Откройте заново, если работа продолжается."
+          stale-issue-label: "stale"
+          stale-pr-label: "stale"
+          exempt-issue-labels: "good first issue,help wanted,pinned"
+          exempt-pr-labels: "release"
+          exempt-assignees: "true"

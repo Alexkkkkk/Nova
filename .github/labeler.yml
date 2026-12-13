@@ -1,0 +1,42 @@
+# Конфигурация для actions/labeler@v5
+# Автоматически ставит метки на PR по затронутым файлам.
+
+android:
+  - changed-files:
+      - any-glob-to-any-file: "app/src/**/*.kt"
+      - any-glob-to-any-file: "app/src/**/*.java"
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file: "app/src/**/ui/**"
+      - any-glob-to-any-file: "app/src/**/theme/**"
+
+network:
+  - changed-files:
+      - any-glob-to-any-file: "app/src/**/network/**"
+      - any-glob-to-any-file: "app/src/**/api/**"
+
+storage:
+  - changed-files:
+      - any-glob-to-any-file: "app/src/**/data/**"
+      - any-glob-to-any-file: "app/src/**/db/**"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ".github/**"
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: "gradle/**"
+      - any-glob-to-any-file: "**/build.gradle.kts"
+      - any-glob-to-any-file: "gradle.properties"
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file: "docs/**"
+      - any-glob-to-any-file: "*.md"
+
+release:
+  - changed-files:
+      - any-glob-to-any-file: ".github/workflows/release.yml"
+      - any-glob-to-any-file: "app/proguard-rules.pro"
