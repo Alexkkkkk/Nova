@@ -14,6 +14,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from .core import LayerImportanceRouter, PatchHypernetwork, dynamic_lora_patches
 from .objectives import masked_mean_pool
+from .v2 import PatchHypernetworkV2
 
 
 def generate(
@@ -87,13 +88,22 @@ def main() -> None:
     model = AutoModelForCausalLM.from_pretrained(model_name, **kwargs).to(device).eval()
 
     router = LayerImportanceRouter(config["hidden_size"], config["num_layers"]).to(device)
-    hyper = PatchHypernetwork(
-        config["hidden_size"],
-        config["num_layers"],
-        rank=config["rank"],
-        layer_in_dim=config["target_in_dim"],
-        layer_out_dim=config["target_out_dim"],
-    ).to(device)
+    hyper_kwargs = {
+        "emb_dim": config["hidden_size"],
+        "num_layers": config["num_layers"],
+        "rank": config["rank"],
+        "layer_in_dim": config["target_in_dim"],
+        "layer_out_dim": config["target_out_dim"],
+    }
+    quant_bits = config.get("fake_quant_bits", 0)
+    if quant_bits in (4, 8):
+        hyper = PatchHypernetworkV2(
+            **hyper_kwargs,
+            quant_bits=quant_bits,
+            group_size=config.get("quant_group_size", 32),
+        ).to(device)
+    else:
+        hyper = PatchHypernetwork(**hyper_kwargs).to(device)
     router.load_state_dict(torch.load(args.checkpoint / "router.pt", map_location=device, weights_only=True))
     hyper.load_state_dict(torch.load(args.checkpoint / "hypernetwork.pt", map_location=device, weights_only=True))
     result = generate(

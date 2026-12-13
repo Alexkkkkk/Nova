@@ -49,6 +49,26 @@ python -m training.proteus.train \
   --local-files-only
 ```
 
+Для экспериментального v2 fake-quant режима используйте тот же CLI с `--fake-quant-bits 8`
+или `--fake-quant-bits 4` (опционально `--quant-group-size 32` для INT4):
+
+```bash
+python -m training.proteus.train \
+  --teacher /models/qwen-teacher \
+  --student /models/qwen-quantized-hf \
+  --profiles profile_dataset.pt \
+  --out proteus-fake-int8 \
+  --fake-quant-bits 8 \
+  --local-files-only
+```
+
+Это **fake quantization**: при forward патчи округляются и деквантуются обратно во float,
+а STE пропускает identity-gradient для обучения. Масштаб считается отдельно для каждого
+примера batch; INT4 группирует плоские значения каждой матрицы и дополняет последнюю группу
+только для расчёта. Чекпойнт остаётся обычными floating-point параметрами. Этот путь не
+упаковывает INT4/INT8, не экономит память runtime и не доказывает поддержку NPU.
+Конвертация и выполнение настоящих integer kernels/адаптеров здесь не реализованы.
+
 Выходной каталог содержит `router.pt`, `hypernetwork.pt` и `config.pt`. После обучения можно запустить reference inference на Hugging Face student модели:
 
 ```bash
@@ -68,6 +88,7 @@ python -m training.proteus.inference \
 - `profile.py`: сравнение отдельных teacher/student forwards и сбор локального profile dataset.
 - `train.py`: batched training loop с teacher KL.
 - `inference.py`: загрузка обученных checkpoint-ов, маршрутизация prompt и dynamic hooks во время `model.generate()` на HF-модели.
+- `quantization.py`, `v2.py`: симуляция signed INT8/INT4 патчей с per-example scale, STE, совместимая с динамическими hooks; отдельная маскируемая Context Compiler head.
 
 `hidden_state_importance` намеренно является **proxy**, а не точным layerwise-разложением KL. Роутер обучается supervised proxy-метками, потому что top-k выбор дискретен; гиперсеть получает градиенты от task KL.
 
@@ -76,4 +97,7 @@ python -m training.proteus.inference \
 - Результат на HF не переносится автоматически на GGUF/IQ3: форматы квантизации и runtime разные. Не заявляйте подтверждение “INT3 + PROTEUS ≈ INT5”, пока сравнение не сделано на независимых prompts и целевом runtime.
 - Проверьте perplexity, качество ответов, latency, peak RAM/VRAM и размер модели для baseline student, student + PROTEUS и более точной quantization. Зафиксируйте модель, tokenizer, context и среду.
 - Текущий мобильный клиент не вычисляет PROTEUS embedding и не загружает эти checkpoints. Для Android потребуются совместимый native llama.cpp API через NDK/JNI, одинаковые tokenizer/embedding, экспортируемый/поддерживаемый runtime-адаптер, lifecycle и измерения на реальном устройстве.
+- V2 fake-quant режим пока не имеет integer export, аппаратного backend или held-out benchmark; не заявляйте NPU-совместимость, ускорение, сжатие памяти или эквивалентность более точной quantization по одной лишь STE-симуляции.
+- Context Compiler head — изолированный модуль без определённой supervision-задачи; CLI обучения пока его не оптимизирует.
+- KV-generator и ранний выход из приложенной заметки намеренно не включены: предложенный пример не использует сгенерированный cache, не сохраняет корректные RoPE/позиционные данные и обходит обязательные causal mask/final norm конкретной HF-модели. Нужна отдельная model-specific реализация и проверка на held-out prompts до интеграции.
 - До реализации этих частей UI Nova не должен объявлять PROTEUS inference доступным.
