@@ -320,11 +320,11 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
                                             contentDescription = null
                                         )
                                         Spacer(Modifier.width(8.dp))
-                                        Text("Настроить API-ключ")
+                                        Text("Настроить внешний провайдер")
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = "Добавьте ключ провайдера, чтобы начать диалог",
+                                        text = "Автономный режим активен — API-ключ не требуется",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -512,8 +512,9 @@ fun SettingsDialog(
                     }
                 }
                 Text(
-                    "API-ключ хранится в шифрованном хранилище устройства " +
-                        "(EncryptedSharedPreferences, AES-256)."
+                    "Без API-ключа Nova работает в автономном режиме на устройстве. " +
+                        "Ключ внешнего провайдера — необязательная настройка и хранится " +
+                        "в шифрованном хранилище (AES-256)."
                 )
                 OutlinedTextField(
                     value = baseUrl,
@@ -530,7 +531,7 @@ fun SettingsDialog(
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ") },
+                    label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ (необязательно)") },
                     singleLine = true
                 )
                 TextButton(onClick = onCheckForUpdates) {

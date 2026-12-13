@@ -3,6 +3,8 @@ package com.nova.app.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nova.app.ai.AiEngine
+import com.nova.app.ai.LocalAiEngine
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
@@ -34,6 +36,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = NovaDatabase.get(app).chatDao()
     private val settings = SettingsRepository.get(app)
     private val client = OpenAiClient()
+    private val localEngine: AiEngine = LocalAiEngine()
     private val themeRepository = ThemeRepository.get(app)
 
     val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
@@ -105,10 +108,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) {
         val content = text.trim()
         if (content.isEmpty() || _busy.value) return
-        if (!settings.hasApiKey) {
-            _error.value = "Сначала укажите API-ключ в настройках (⚙️)"
-            return
-        }
         viewModelScope.launch {
             var convId = _currentConversationId.value
             if (convId == null) {
@@ -134,19 +133,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = null
             val sb = StringBuilder()
             _streaming.value = ""
-            withContext(Dispatchers.IO) {
-                client.stream(
-                    baseUrl = settings.baseUrl,
-                    apiKey = settings.apiKey,
-                    model = settings.model,
-                    messages = history,
-                    onDelta = { delta ->
-                        sb.append(delta)
-                        _streaming.value = sb.toString()
-                    },
-                    onDone = { },
-                    onError = { msg -> _error.value = msg }
-                )
+            if (settings.hasApiKey) {
+                withContext(Dispatchers.IO) {
+                    client.stream(
+                        baseUrl = settings.baseUrl,
+                        apiKey = settings.apiKey,
+                        model = settings.model,
+                        messages = history,
+                        onDelta = { delta ->
+                            sb.append(delta)
+                            _streaming.value = sb.toString()
+                        },
+                        onDone = { },
+                        onError = { msg -> _error.value = msg }
+                    )
+                }
+            } else {
+                val localReply = withContext(Dispatchers.Default) {
+                    localEngine.generate(history)
+                }
+                sb.append(localReply)
+                _streaming.value = sb.toString()
             }
             if (sb.isNotEmpty()) {
                 dao.insertMessage(
