@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.data.SettingsRepository
+import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.NovaDatabase
 import com.nova.app.network.OpenAiClient
+import com.nova.app.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = NovaDatabase.get(app).chatDao()
     private val settings = SettingsRepository.get(app)
     private val client = OpenAiClient()
+    private val themeRepository = ThemeRepository.get(app)
 
     val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -56,6 +59,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
+
+    val themeMode: StateFlow<ThemeMode> = themeRepository.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
 
     fun currentBaseUrl(): String = settings.baseUrl
     fun currentModel(): String = settings.model
@@ -86,6 +92,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearError() {
         _error.value = null
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { themeRepository.setThemeMode(mode) }
+    }
+
+    fun showError(message: String) {
+        _error.value = message
     }
 
     fun send(text: String) {
