@@ -1,6 +1,11 @@
 package com.nova.app.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
 import android.widget.TextView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -43,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nova.app.data.db.ConversationEntity
+import com.nova.app.ui.theme.ThemeMode
 import com.nova.app.viewmodel.ChatViewModel
 import com.nova.app.viewmodel.UiMessage
 import io.noties.markwon.Markwon
@@ -63,6 +70,15 @@ fun NovaApp(vm: ChatViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+        if (!spoken.isNullOrBlank()) input = spoken
+    }
 
     LaunchedEffect(messages.size, streaming) {
         val count = messages.size + if (streaming != null) 1 else 0
@@ -186,13 +202,33 @@ fun NovaApp(vm: ChatViewModel) {
                         placeholder = { Text("Сообщение…") },
                         maxLines = 5
                     )
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Говорите…")
+                            }
+                            try {
+                                voiceLauncher.launch(intent)
+                            } catch (e: ActivityNotFoundException) {
+                                vm.showError(
+                                    "Голосовой ввод недоступен: на устройстве нет приложения распознавания речи"
+                                )
+                            }
+                        },
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) { Text("🎤", style = MaterialTheme.typography.titleLarge) }
                     Button(
                         onClick = {
                             vm.send(input)
                             input = ""
                         },
                         enabled = !busy && input.isNotBlank(),
-                        modifier = Modifier.padding(start = 8.dp)
+                        modifier = Modifier.padding(start = 4.dp)
                     ) { Text("➤") }
                 }
             }
@@ -254,6 +290,7 @@ fun MarkdownText(markdown: String) {
 
 @Composable
 fun SettingsDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
+    val currentTheme by vm.themeMode.collectAsState()
     var baseUrl by remember { mutableStateOf(vm.currentBaseUrl()) }
     var model by remember { mutableStateOf(vm.currentModel()) }
     var apiKey by remember { mutableStateOf("") }
@@ -263,6 +300,26 @@ fun SettingsDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
         title = { Text("Настройки") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Тема")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = currentTheme == mode,
+                            onClick = {
+                                vm.setThemeMode(mode)
+                            },
+                            label = {
+                                Text(
+                                    when (mode) {
+                                        ThemeMode.SYSTEM -> "Системная"
+                                        ThemeMode.LIGHT -> "Светлая"
+                                        ThemeMode.DARK -> "Тёмная"
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
                 Text(
                     "API-ключ хранится в шифрованном хранилище устройства " +
                         "(EncryptedSharedPreferences, AES-256)."
