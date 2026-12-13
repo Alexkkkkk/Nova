@@ -25,6 +25,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Check educational model Python syntax
+        run: python3 -m compileall -q training
+
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
 
