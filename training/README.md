@@ -13,7 +13,8 @@
 - локальный тренировочный цикл AdamW + cosine schedule + gradient clipping;
 - train/validation loss, perplexity и сохранение checkpoint вместе с optimizer state;
 - локальная генерация с temperature, top-k и KV-cache;
-- офлайн-профиль памяти для мобильного запуска и выбора INT4/INT8/FP16.
+- офлайн-профиль памяти для мобильного запуска и выбора INT4/INT8/FP16;
+- экспериментальный SeedLM memory profile для генеративных весов.
 
 Конфигурация по умолчанию — 6 слоёв, 6 голов, 384 embedding dimensions, context 256/512. Это учебная модель порядка 30M параметров, а не конкурент больших LLM.
 
@@ -28,6 +29,7 @@ printf 'Nova учится на локальном корпусе. ' > data.txt
 python -m training.train --data data.txt --steps 1000 --out checkpoints/nova.pt
 python -m training.generate --checkpoint checkpoints/nova.pt --prompt 'Nova, ' --tokens 100
 python -m training.mobile_profile --params 3000000000 --ram 8 --quant int4 --ctx 2048
+python -m training.seedlm_profile --params 3000000000
 ```
 
 Данные читаются только из указанного локального файла. Никаких сетевых запросов код обучения и инференса не выполняет.
@@ -42,6 +44,8 @@ Checkpoint содержит веса модели, конфигурацию, с�
 
 Практические рекомендации для GGUF/MNN, mmap, chunked loading, KV-cache и Android находятся в
 [`docs/mobile-inference.md`](../docs/mobile-inference.md).
+Исследовательская схема генератора весов, якорных слоёв и двойной буферизации описана в
+[`docs/seedlm.md`](../docs/seedlm.md). Профиль SeedLM оценивает память, но не обучает гиперсеть.
 
 ## Лицензии и данные
 
