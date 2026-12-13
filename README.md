@@ -51,6 +51,11 @@ Nova/
 │   ├── ui/                        # NovaApp.kt (Compose), theme/Theme.kt
 │   ├── update/AutoUpdater.kt      # автообновление через GitHub Releases
 │   └── viewmodel/ChatViewModel.kt # состояние чата, работа с БД
+├── training/                      # учебная собственная модель 10–50M параметров
+│   ├── nova_lm.py                 # Transformer: RoPE, RMSNorm, SwiGLU, KV-cache
+│   ├── train.py                   # локальное обучение и checkpointing
+│   ├── generate.py                # локальный инференс
+│   └── README.md                  # инструкции без API и интернета
 ├── .github/workflows/             # ci.yml (сборка APK), release.yml (релиз по тегу)
 │   ├── ISSUE_TEMPLATE/            # шаблоны баг-репорта и идеи
 │   └── dependabot.yml             # автообновление зависимостей
@@ -81,6 +86,24 @@ cd Nova
 
 > ⚠️ В автономном режиме сетевые запросы к AI-провайдерам не выполняются. При подключении внешнего
 > провайдера ключ не хранится в репозитории и запросы идут напрямую с устройства к выбранному серверу.
+
+### Учебная собственная модель
+
+Для обучения модели с нуля используйте каталог [`training/`](training/). Это отдельный
+полностью локальный учебный стек: byte-level токенизатор, decoder-only Transformer,
+RoPE, RMSNorm, SwiGLU, обучение на собственном корпусе, checkpointing и генерация с KV-cache.
+Он не скачивает готовые модели и не использует внешние API-ключи или AI-сервисы.
+
+```bash
+cd Nova
+python -m venv .venv
+. .venv/bin/activate
+pip install -r training/requirements.txt
+python -m training.train --data data.txt --steps 1000 --out checkpoints/nova.pt
+python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
+```
+
+Подробности и ограничения учебной конфигурации — в [`training/README.md`](training/README.md).
 
 ### CI и релизы
 
