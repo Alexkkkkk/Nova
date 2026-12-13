@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.nova.app.R
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.ui.theme.ThemeMode
 import com.nova.app.viewmodel.ChatViewModel
