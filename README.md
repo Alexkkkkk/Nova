@@ -104,6 +104,8 @@ python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
 ```
 
 Подробности и ограничения учебной конфигурации — в [`training/README.md`](training/README.md).
+Практические решения для запуска на телефоне — в [`docs/mobile-inference.md`](docs/mobile-inference.md):
+MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-cache и chunked loading.
 
 ### CI и релизы
 
