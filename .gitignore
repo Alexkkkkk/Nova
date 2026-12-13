@@ -32,3 +32,9 @@ Thumbs.db
 .env
 .env.*
 secrets/
+
+# Signing keys and secrets — never commit
+*.jks
+*.keystore
+*.jks.b64
+keystore.properties
