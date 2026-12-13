@@ -21,6 +21,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 
 - 💬 **Стриминговый чат** (SSE): ответ печатается по мере генерации
 - 🧠 **Автономный AI-слой**: локальные ответы без сети, регистрации и API-ключа
+- 🧪 **PROTEUS (эксперимент)**: PyTorch-модуль маршрутизации и динамических LoRA-патчей; пока не подключён к Android-инференсу
 - 🗂 **История диалогов** в Room: список чатов, переключение, удаление
 - 🎨 **Тёмная / светлая / системная тема** (DataStore)
 - 🎤 **Голосовой ввод** через `RecognizerIntent` (ru-RU)
@@ -52,6 +53,7 @@ Nova/
 │   ├── update/AutoUpdater.kt      # автообновление через GitHub Releases
 │   └── viewmodel/ChatViewModel.kt # состояние чата, работа с БД
 ├── training/                      # учебная собственная модель 10–50M параметров
+│   ├── proteus/                    # эксперимент: router, hypernetwork, profile и distillation
 │   ├── nova_lm.py                 # Transformer: RoPE, RMSNorm, SwiGLU, KV-cache
 │   ├── train.py                   # локальное обучение и checkpointing
 │   ├── generate.py                # локальный инференс
@@ -109,6 +111,7 @@ MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-ca
 Экспериментальная идея генеративных весов SeedLM описана в [`docs/seedlm.md`](docs/seedlm.md);
 её бюджет можно оценить командой `python -m training.seedlm_profile`. Это исследовательская
 гипотеза, а не готовая замена llama.cpp/MNN.
+Эксперимент PROTEUS и его ограничения описаны в [`docs/proteus.md`](docs/proteus.md) и [`training/proteus/README.md`](training/proteus/README.md).
 
 ### CI и релизы
 
@@ -138,6 +141,9 @@ OpenAI-compatible `/v1/chat/completions` endpoint — DeepSeek, OpenAI, OpenRout
 Features: SSE streaming chat, Room-backed conversation history, dark/light/system theme, voice input,
 Markdown rendering, encrypted local storage of the API key, GitHub-Releases auto-update, and CI that
 builds a debug APK on every push plus a signed release on `v*` tags.
+
+The repository also contains an experimental PyTorch PROTEUS dynamic-LoRA training package at
+`training/proteus/`. It is not currently wired into Android inference; see [`docs/proteus.md`](docs/proteus.md).
 
 ```bash
 git clone https://github.com/Alexkkkkk/Nova.git
