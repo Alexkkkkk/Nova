@@ -1,0 +1,53 @@
+package com.nova.app.data
+
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+
+/**
+ * Хранит настройки и API-ключ в EncryptedSharedPreferences (AES-256).
+ * Ключ никогда не попадает в код, логи или репозиторий.
+ */
+class SettingsRepository private constructor(context: Context) {
+
+    private val prefs = EncryptedSharedPreferences.create(
+        context,
+        "nova_settings",
+        MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+
+    var baseUrl: String
+        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        set(value) = prefs.edit().putString(KEY_BASE_URL, value).apply()
+
+    var model: String
+        get() = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(value) = prefs.edit().putString(KEY_MODEL, value).apply()
+
+    var apiKey: String
+        get() = prefs.getString(KEY_API_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_API_KEY, value).apply()
+
+    val hasApiKey: Boolean get() = apiKey.isNotBlank()
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+        const val DEFAULT_MODEL = "deepseek-chat"
+
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_MODEL = "model"
+        private const val KEY_API_KEY = "api_key"
+
+        @Volatile
+        private var instance: SettingsRepository? = null
+
+        fun get(context: Context): SettingsRepository =
+            instance ?: synchronized(this) {
+                instance ?: SettingsRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
