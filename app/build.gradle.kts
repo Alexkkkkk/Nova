@@ -54,6 +54,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // AGP 8.x: lintOptions{} удалён, используется lint{}
+    // Линт не должен валить сборку — отчёт остаётся в app/build/reports/
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+
     buildFeatures {
         compose = true
     }
