@@ -38,3 +38,16 @@ secrets/
 *.keystore
 *.jks.b64
 keystore.properties
+
+# --- Android / Gradle ---
+.gradle/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+app/release/

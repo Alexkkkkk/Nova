@@ -1,61 +1,119 @@
 # Nova
 
-Лёгкий, расширяемый проект-стартер. / A lightweight, extensible project starter.
+Лёгкий Android-клиент для общения с LLM через любой OpenAI-совместимый API.
+A lightweight Android chat client for any OpenAI-compatible LLM API.
+
+[![CI](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml)
+[![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/Alexkkkkk/Nova?display_name=tag)](https://github.com/Alexkkkkk/Nova/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ---
 
 ## 🇷🇺 Русский
 
-**Nova** — новый репозиторий-каркас, готовый к разработке. Включает структуру папок, базовые заглушки, лицензию MIT и настроенный `.gitignore`.
+**Nova** — нативное Android-приложение (Kotlin + Jetpack Compose) для переписки с языковыми моделями.
+Работает с DeepSeek, OpenAI, OpenRouter, Moonshot (Kimi) и любым сервером, совместимым с
+`/v1/chat/completions`. Ключ API хранится только на устройстве и никогда не попадает в код или репозиторий.
+
+### Возможности
+
+- 💬 **Стриминговый чат** (SSE): ответ печатается по мере генерации
+- 🗂 **История диалогов** в Room: список чатов, переключение, удаление
+- 🎨 **Тёмная / светлая / системная тема** (DataStore)
+- 🎤 **Голосовой ввод** через `RecognizerIntent` (ru-RU)
+- 📝 **Markdown** в ответах модели (Markwon)
+- 🔑 **Настройки подключения**: Base URL, API-ключ, модель — в `EncryptedSharedPreferences` (AES-256)
+- 🔄 **Автообновление** из GitHub Releases (проверка при запуске, скачивание APK, установка)
+- 🤖 **CI/CD**: сборка debug-APK на каждый push/PR, подписанный релиз по тегу `v*`
+
+### Стек
+
+| Слой | Технологии |
+| --- | --- |
+| Язык / UI | Kotlin 2.0.21, Jetpack Compose, Material 3 |
+| Сборка | Gradle 8.9, AGP 8.7.3, JDK 17, `minSdk 26`, `targetSdk 35` |
+| Сеть | OkHttp 4.12, ручной SSE-разбор потока |
+| Хранение | Room 2.6 (KSP), DataStore Preferences, EncryptedSharedPreferences |
+| Разметка | Markwon 4.6 |
 
 ### Структура
 
 ```
-nova/
-├── README.md          # этот файл
-├── LICENSE            # лицензия MIT
-├── .gitignore         # игнорируемые файлы
-├── src/               # исходный код
-│   └── __init__.py
-├── tests/             # тесты
-│   └── test_smoke.py
-└── docs/              # документация
-    └── roadmap.md
+Nova/
+├── app/src/main/java/com/nova/app/
+│   ├── MainActivity.kt            # точка входа, проверка обновлений
+│   ├── data/                      # SettingsRepository, ThemeRepository, Room (db/)
+│   ├── network/OpenAiClient.kt    # клиент Chat Completions API со стримингом
+│   ├── ui/                        # NovaApp.kt (Compose), theme/Theme.kt
+│   ├── update/AutoUpdater.kt      # автообновление через GitHub Releases
+│   └── viewmodel/ChatViewModel.kt # состояние чата, работа с БД
+├── .github/workflows/             # ci.yml (сборка APK), release.yml (релиз по тегу)
+│   ├── ISSUE_TEMPLATE/            # шаблоны баг-репорта и идеи
+│   └── dependabot.yml             # автообновление зависимостей
+├── CONTRIBUTING.md                # как собирать и присылать изменения
+├── SECURITY.md                    # политика безопасности
+└── docs/roadmap.md                # план развития
 ```
 
-### Быстрый старт
+### Сборка
 
 ```bash
 git clone https://github.com/Alexkkkkk/Nova.git
 cd Nova
-# добавляйте код в src/, тесты в tests/
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Запуск тестов
+Требуется JDK 17 и Android SDK 35. Файл `local.properties` с путём к SDK создаётся локально и не коммитится.
 
-```bash
-python -m pytest tests/
-```
+### Настройка и первый запуск
+
+1. Установите APK (из [Releases](https://github.com/Alexkkkkk/Nova/releases) или собранный локально).
+2. Откройте настройки (иконка шестерёнки) и укажите:
+   - **Base URL** — например `https://api.deepseek.com/v1` (значение по умолчанию), `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`;
+   - **API-ключ** провайдера;
+   - **Модель** — например `deepseek-chat`, `gpt-4o-mini`.
+3. Напишите первое сообщение.
+
+> ⚠️ Ключи не хранятся в репозитории и не передаются третьим лицам: запросы идут напрямую с устройства к выбранному вами провайдеру.
+
+### CI и релизы
+
+- **CI** (`.github/workflows/ci.yml`) — на push/PR в `main`: `assembleDebug` + APK как артефакт.
+- **Release** (`.github/workflows/release.yml`) — по тегу `v*`: сборка подписанного APK и публикация в GitHub Releases.
+- Обновление версии: поднять `versionCode` и `versionName` в `app/build.gradle.kts`, затем:
+  ```bash
+  git tag v0.3.0 && git push origin v0.3.0
+  ```
+
+Подписанный релиз требует repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+`KEY_PASSWORD`. Один и тот же ключ используется для debug- и release-сборок — иначе Android
+отклоняет установку обновления поверх старой версии.
+
+### Участие
+
+См. [CONTRIBUTING.md](CONTRIBUTING.md) — как собрать и прислать изменения, и [SECURITY.md](SECURITY.md) —
+как сообщить об уязвимости и что делать с ключами.
 
 ---
 
 ## 🇬🇧 English
 
-**Nova** is a fresh repository skeleton, ready for development. It includes a folder structure, basic placeholders, an MIT license, and a configured `.gitignore`.
+**Nova** is a native Android client (Kotlin + Jetpack Compose) for chatting with LLMs through any
+OpenAI-compatible `/v1/chat/completions` endpoint — DeepSeek, OpenAI, OpenRouter, Moonshot and others.
 
-### Quick start
+Features: SSE streaming chat, Room-backed conversation history, dark/light/system theme, voice input,
+Markdown rendering, encrypted local storage of the API key, GitHub-Releases auto-update, and CI that
+builds a debug APK on every push plus a signed release on `v*` tags.
 
 ```bash
 git clone https://github.com/Alexkkkkk/Nova.git
 cd Nova
-# put your code in src/, tests in tests/
+./gradlew assembleDebug   # requires JDK 17 + Android SDK 35
 ```
 
-### Run tests
-
-```bash
-python -m pytest tests/
-```
+Configure the provider in the app's settings (Base URL, API key, model). The key is stored on-device
+only and is never committed.
 
 ---
 
