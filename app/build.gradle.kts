@@ -17,6 +17,7 @@ kotlin {
 android {
     namespace = "com.nova.app"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.nova.app"
@@ -73,7 +74,7 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
