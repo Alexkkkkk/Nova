@@ -226,7 +226,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: Strin
                                 )
                             }
                             Text(
-                                text = "Nova $versionName",
+                                text = "Nova v$versionName",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp
@@ -513,7 +513,7 @@ fun SettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Nova $versionName",
+                    "Nova v$versionName",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

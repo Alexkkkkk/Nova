@@ -12,7 +12,7 @@
     </queries>
 
     <application
-        android:label="Nova ${appVersionName}"
+        android:label="Nova v${appVersionName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
