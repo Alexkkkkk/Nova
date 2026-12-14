@@ -85,6 +85,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun currentModel(): String = settings.model
     fun hasApiKey(): Boolean = settings.hasApiKey
 
+    /** True when the user explicitly selected a non-default endpoint, including a local Kimi server. */
+    fun usesConfiguredEndpoint(): Boolean =
+        settings.hasApiKey || settings.baseUrl != SettingsRepository.DEFAULT_BASE_URL
+
     fun connectGitHub(token: String) {
         val cleanToken = token.trim()
         if (cleanToken.isEmpty()) {
@@ -224,7 +228,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = null
             val sb = StringBuilder()
             _streaming.value = ""
-            if (settings.hasApiKey) {
+            if (usesConfiguredEndpoint()) {
                 withContext(Dispatchers.IO) {
                     client.stream(
                         baseUrl = settings.baseUrl,
