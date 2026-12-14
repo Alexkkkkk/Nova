@@ -132,6 +132,7 @@ MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-ca
 ### CI и релизы
 
 - **CI** (`.github/workflows/ci.yml`) — Python `pytest` (включая PROTEUS и обучение), Android `testDebugUnitTest`, блокирующий lint и `assembleDebug`; APK и lint-отчёт доступны как артефакты.
+- **Auto-merge** (`.github/workflows/dependabot-automerge.yml`) — обычные не-draft PR из этой репозитории squash-сливаются только после успеха обоих CI job для того же commit; PR из форков остаются ручными.
 - **Release** (`.github/workflows/release.yml`) — только по тегу `v*`: проверяет принадлежность коммита `main`, совпадение тега с `versionName` и рост `versionCode`, повторно запускает тесты и lint, собирает подписанный APK и SHA-256 и публикует GitHub Release.
 - Обновление версии: установить `versionName` точно в формат `MAJOR.MINOR.PATCH` из тега и увеличить `versionCode` относительно всех предыдущих релизов; после merge в `main`:
   ```bash

@@ -1,4 +1,4 @@
-name: "Dependabot auto-merge"
+name: "PR auto-merge after CI"
 
 on:
   pull_request:
@@ -10,14 +10,14 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  group: pr-auto-merge-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   automerge:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.draft == false }}
+    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Wait for Python and Android CI on this exact commit
         env:
@@ -53,12 +53,13 @@ jobs:
               [.check_runs[]
                | select(.app.slug == "github-actions")
                | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK")
+              ]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last)
               | any(.[]; .status == "completed" and .conclusion != "success")
             ' <<<"$checks" >/dev/null; then
-              echo "CI failed for this Dependabot commit; leaving the PR open."
+              echo "CI failed for this PR commit; leaving the PR open."
               exit 1
             fi
             sleep 15

@@ -37,6 +37,8 @@ python -m pytest -q
 
 CI (`.github/workflows/ci.yml`) запускается автоматически на push и PR в `main`: Python pytest,
 Android JVM unit tests, блокирующий lint и debug APK. Все обязательные проверки должны быть зелёными.
+Обычные не-draft PR из веток этой репозитории автоматически squash-сливаются после успеха обоих CI job
+для того же commit; PR из форков и draft PR требуют ручной обработки.
 
 ## Стиль кода
 
