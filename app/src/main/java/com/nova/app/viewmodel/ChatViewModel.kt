@@ -10,6 +10,7 @@ import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.NovaDatabase
+import com.nova.app.network.GitHubClient
 import com.nova.app.network.OpenAiClient
 import com.nova.app.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class GitHubUiState(
+    val connectedLogin: String? = null,
+    val connecting: Boolean = false,
+    val publishing: Boolean = false,
+    val message: String? = null,
+    val error: String? = null
+)
+
 data class UiMessage(
     val id: Long,
     val role: String,
@@ -36,6 +45,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = NovaDatabase.get(app).chatDao()
     private val settings = SettingsRepository.get(app)
     private val client = OpenAiClient()
+    private val githubClient = GitHubClient()
     private val localEngine: AiEngine = LocalAiEngine()
     private val themeRepository = ThemeRepository.get(app)
 
@@ -66,9 +76,90 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val themeMode: StateFlow<ThemeMode> = themeRepository.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
 
+    private val _githubState = MutableStateFlow(
+        GitHubUiState(connectedLogin = settings.githubLogin.takeIf { settings.hasGitHubToken })
+    )
+    val githubState: StateFlow<GitHubUiState> = _githubState
+
     fun currentBaseUrl(): String = settings.baseUrl
     fun currentModel(): String = settings.model
     fun hasApiKey(): Boolean = settings.hasApiKey
+
+    fun connectGitHub(token: String) {
+        val cleanToken = token.trim()
+        if (cleanToken.isEmpty()) {
+            _githubState.value = _githubState.value.copy(error = "Введите GitHub fine-grained token")
+            return
+        }
+        if (_githubState.value.connecting) return
+        _githubState.value = _githubState.value.copy(connecting = true, message = null, error = null)
+        viewModelScope.launch {
+            try {
+                val user = withContext(Dispatchers.IO) { githubClient.verifyToken(cleanToken) }
+                settings.githubToken = cleanToken
+                settings.githubLogin = user.login
+                _githubState.value = GitHubUiState(connectedLogin = user.login)
+            } catch (error: Exception) {
+                _githubState.value = _githubState.value.copy(
+                    connecting = false,
+                    error = error.message ?: "Не удалось подключиться к GitHub"
+                )
+            }
+        }
+    }
+
+    fun disconnectGitHub() {
+        settings.clearGitHubCredentials()
+        _githubState.value = GitHubUiState(message = "GitHub отключён; сохранённый токен удалён с устройства")
+    }
+
+    fun publishGitHubFile(
+        repository: String,
+        path: String,
+        content: String,
+        commitMessage: String,
+        branch: String
+    ) {
+        val token = settings.githubToken
+        if (token.isBlank()) {
+            _githubState.value = _githubState.value.copy(error = "Сначала подключите GitHub")
+            return
+        }
+        if (_githubState.value.publishing) return
+        val parts = repository.trim().split('/')
+        if (parts.size != 2 || parts.any { it.isBlank() }) {
+            _githubState.value = _githubState.value.copy(error = "Репозиторий укажите в формате owner/repo")
+            return
+        }
+
+        _githubState.value = _githubState.value.copy(publishing = true, message = null, error = null)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    githubClient.commitFile(
+                        token = token,
+                        owner = parts[0],
+                        repository = parts[1],
+                        path = path,
+                        content = content,
+                        commitMessage = commitMessage,
+                        branch = branch
+                    )
+                }
+                val url = result.fileUrl?.let { " Файл: $it" }.orEmpty()
+                _githubState.value = _githubState.value.copy(
+                    publishing = false,
+                    message = "Коммит отправлен (${result.commitSha.take(12)}).$url",
+                    error = null
+                )
+            } catch (error: Exception) {
+                _githubState.value = _githubState.value.copy(
+                    publishing = false,
+                    error = error.message ?: "Не удалось отправить файл на GitHub"
+                )
+            }
+        }
+    }
 
     fun saveSettings(baseUrl: String, model: String, apiKey: String) {
         if (baseUrl.isNotBlank()) settings.baseUrl = baseUrl.trim()

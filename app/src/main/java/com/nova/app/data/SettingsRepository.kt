@@ -34,6 +34,24 @@ class SettingsRepository private constructor(context: Context) {
 
     val hasApiKey: Boolean get() = apiKey.isNotBlank()
 
+    /** Fine-grained GitHub token; stored only in EncryptedSharedPreferences. */
+    var githubToken: String
+        get() = prefs.getString(KEY_GITHUB_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_GITHUB_TOKEN, value).apply()
+
+    var githubLogin: String
+        get() = prefs.getString(KEY_GITHUB_LOGIN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_GITHUB_LOGIN, value).apply()
+
+    val hasGitHubToken: Boolean get() = githubToken.isNotBlank()
+
+    fun clearGitHubCredentials() {
+        prefs.edit()
+            .remove(KEY_GITHUB_TOKEN)
+            .remove(KEY_GITHUB_LOGIN)
+            .apply()
+    }
+
     companion object {
         const val DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
         const val DEFAULT_MODEL = "deepseek-chat"
@@ -41,6 +59,8 @@ class SettingsRepository private constructor(context: Context) {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_MODEL = "model"
         private const val KEY_API_KEY = "api_key"
+        private const val KEY_GITHUB_TOKEN = "github_token"
+        private const val KEY_GITHUB_LOGIN = "github_login"
 
         @Volatile
         private var instance: SettingsRepository? = null

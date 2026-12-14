@@ -4,6 +4,8 @@
 
 Эксперимент PROTEUS в [`training/proteus/`](../training/proteus/) пока предназначен для PyTorch/Hugging Face исследований и обучения. Он **не подключён** к Android runtime Nova и не умеет применять динамические LoRA к GGUF на телефоне; требования к будущему мосту перечислены в [`docs/proteus.md`](proteus.md).
 
+Публикация файлов в GitHub описана отдельно в [`docs/github-integration.md`](github-integration.md): она использует fine-grained token и не является частью локального AI-инференса.
+
 ## 1. Выбор движка
 
 | Движок | Когда выбрать | Компромисс |

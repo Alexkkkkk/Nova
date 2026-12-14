@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -69,10 +74,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.nova.app.R
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.ui.theme.ThemeMode
@@ -94,6 +103,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    var showGitHub by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -422,11 +432,18 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
         SettingsDialog(
             vm = vm,
             onDismiss = { showSettings = false },
+            onOpenGitHub = {
+                showSettings = false
+                showGitHub = true
+            },
             onCheckForUpdates = {
                 showSettings = false
                 onCheckForUpdates()
             }
         )
+    }
+    if (showGitHub) {
+        GitHubPublishDialog(vm = vm, onDismiss = { showGitHub = false })
     }
 }
 
@@ -479,9 +496,11 @@ fun MarkdownText(markdown: String) {
 fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
+    onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit
 ) {
     val currentTheme by vm.themeMode.collectAsState()
+    val githubState by vm.githubState.collectAsState()
     var baseUrl by remember { mutableStateOf(vm.currentBaseUrl()) }
     var model by remember { mutableStateOf(vm.currentModel()) }
     var apiKey by remember { mutableStateOf("") }
@@ -534,6 +553,9 @@ fun SettingsDialog(
                     label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ (необязательно)") },
                     singleLine = true
                 )
+                FilledTonalButton(onClick = onOpenGitHub) {
+                    Text(githubState.connectedLogin?.let { "GitHub · @$it · код" } ?: "GitHub · подключить и отправить код")
+                }
                 TextButton(onClick = onCheckForUpdates) {
                     Text("Проверить обновления")
                 }
@@ -549,4 +571,183 @@ fun SettingsDialog(
             TextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
+}
+
+@Composable
+fun GitHubPublishDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
+    val state by vm.githubState.collectAsState()
+    val messages by vm.messages.collectAsState()
+    val latestAssistantReply = messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
+    var token by remember { mutableStateOf("") }
+    var repository by remember { mutableStateOf("") }
+    var path by remember { mutableStateOf("src/main.kt") }
+    var branch by remember { mutableStateOf("") }
+    var commitMessage by remember { mutableStateOf("Add code from Nova") }
+    var code by remember { mutableStateOf("") }
+    var confirmPublish by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.connectedLogin) {
+        if (state.connectedLogin != null) token = ""
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Card(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight(0.92f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("GitHub · публикация кода", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Nova отправляет файл напрямую в GitHub API. Токен не передаётся модели или стороннему серверу.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (state.connectedLogin == null) {
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("GitHub fine-grained token") },
+                        supportingText = { Text("Разрешение токена: Contents · Read and write для выбранного репозитория") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = { vm.connectGitHub(token) },
+                        enabled = token.isNotBlank() && !state.connecting
+                    ) {
+                        if (state.connecting) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (state.connecting) "Проверяем токен…" else "Проверить и подключить")
+                    }
+                } else {
+                    Text("Подключено как @${state.connectedLogin}")
+                    TextButton(onClick = { vm.disconnectGitHub() }) {
+                        Text("Отключить и удалить токен с устройства")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = repository,
+                    onValueChange = { repository = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Репозиторий: owner/repo") },
+                    placeholder = { Text("Alexkkkkk/Nova") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = branch,
+                    onValueChange = { branch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Ветка (необязательно; по умолчанию default branch)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Путь к файлу в репозитории") },
+                    placeholder = { Text("src/main.kt") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = commitMessage,
+                    onValueChange = { commitMessage = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Сообщение коммита") },
+                    singleLine = true
+                )
+                TextButton(
+                    onClick = { code = codeFromAssistantReply(latestAssistantReply) },
+                    enabled = latestAssistantReply.isNotBlank()
+                ) {
+                    Text("Вставить последний ответ Nova в редактор")
+                }
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Содержимое файла") },
+                    placeholder = { Text("Вставьте или напишите код…") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrect = false,
+                        keyboardType = KeyboardType.Text
+                    ),
+                    minLines = 8,
+                    maxLines = 16
+                )
+
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                if (state.publishing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Отправляем commit в GitHub…")
+                    }
+                }
+
+                Button(
+                    onClick = { confirmPublish = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.connectedLogin != null && !state.publishing &&
+                        repository.isNotBlank() && path.isNotBlank() &&
+                        commitMessage.isNotBlank() && code.isNotBlank()
+                ) { Text("Проверить и отправить код") }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text("Закрыть")
+                }
+            }
+        }
+    }
+
+    if (confirmPublish) {
+        val branchText = branch.trim().ifEmpty { "default branch репозитория" }
+        AlertDialog(
+            onDismissRequest = { confirmPublish = false },
+            title = { Text("Подтвердить GitHub commit") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Репозиторий: ${repository.trim()}")
+                    Text("Ветка: $branchText")
+                    Text("Файл: ${path.trim()}")
+                    Text("Коммит: ${commitMessage.trim()}")
+                    Text("Размер содержимого: ${code.toByteArray(Charsets.UTF_8).size} байт")
+                    Text("Подтвердите отправку именно этого файла; существующий файл будет обновлён.")
+                    Text(
+                        code.take(700) + if (code.length > 700) "\n… (продолжение доступно в поле кода)" else "",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmPublish = false
+                    vm.publishGitHubFile(repository, path, code, commitMessage, branch)
+                }) { Text("Отправить commit") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPublish = false }) { Text("Назад") }
+            }
+        )
+    }
+}
+
+private fun codeFromAssistantReply(reply: String): String {
+    val blocks = Regex("(?s)```[^\\n]*\\n(.*?)\\n```").findAll(reply.trim()).toList()
+    return if (blocks.size == 1) blocks.single().groupValues[1] else reply
 }
