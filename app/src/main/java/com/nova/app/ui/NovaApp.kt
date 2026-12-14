@@ -322,7 +322,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
-                                if (!vm.hasApiKey()) {
+                                if (!vm.usesConfiguredEndpoint()) {
                                     Spacer(Modifier.height(22.dp))
                                     FilledTonalButton(onClick = { showSettings = true }) {
                                         Icon(
@@ -546,6 +546,18 @@ fun SettingsDialog(
                     onValueChange = { model = it },
                     label = { Text("Модель") },
                     singleLine = true
+                )
+                TextButton(onClick = {
+                    baseUrl = "http://10.0.2.2:8000/v1"
+                    model = "kimi-k3"
+                    apiKey = ""
+                }) {
+                    Text("Профиль локального Kimi K3")
+                }
+                Text(
+                    "Профиль работает с вашим локальным сервером vLLM/SGLang; APK не скачивает веса K3 и не отправляет запросы Moonshot.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = apiKey,

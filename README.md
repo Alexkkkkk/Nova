@@ -30,6 +30,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 - 🐙 **GitHub**: подключение fine-grained token и создание/обновление файла отдельным commit через GitHub API
 - 🔄 **Автообновление** из GitHub Releases (проверка при запуске, скачивание APK, установка)
 - 🤖 **CI/CD**: сборка debug-APK на каждый push/PR, подписанный релиз по тегу `v*`
+- 🛰️ **Локальный Kimi K3**: готовый профиль для собственного vLLM/SGLang-сервера без обязательного API-ключа; веса и серверная GPU-инфраструктура в APK не включаются
 
 ### Стек
 
@@ -87,7 +88,7 @@ cd Nova
    - **Base URL** — например `https://api.deepseek.com/v1` (значение по умолчанию), `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`;
    - **API-ключ** провайдера;
    - **Модель** — например `deepseek-chat`, `gpt-4o-mini`.
-3. Напишите первое сообщение. Если API-ключ не задан, используется `LocalAiEngine`.
+3. Напишите первое сообщение. При стандартном URL и пустом ключе используется `LocalAiEngine`; для явно выбранного локального Kimi-сервера ключ может оставаться пустым.
 
 > ⚠️ В автономном режиме сетевые запросы к AI-провайдерам не выполняются. При подключении внешнего
 > провайдера ключ не хранится в репозитории и запросы идут напрямую с устройства к выбранному серверу.
@@ -122,6 +123,7 @@ python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
 Подробности и ограничения учебной конфигурации — в [`training/README.md`](training/README.md).
 Практические решения для запуска на телефоне — в [`docs/mobile-inference.md`](docs/mobile-inference.md):
 MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-cache и chunked loading.
+Подключение большого open-weight Kimi K3 через собственный OpenAI-совместимый сервер описано в [`docs/kimi-k3.md`](docs/kimi-k3.md).
 Экспериментальная идея генеративных весов SeedLM описана в [`docs/seedlm.md`](docs/seedlm.md);
 её бюджет можно оценить командой `python -m training.seedlm_profile`. Это исследовательская
 гипотеза, а не готовая замена llama.cpp/MNN.
