@@ -10,6 +10,7 @@ import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.NovaDatabase
+import com.nova.app.network.ChatEndpoint
 import com.nova.app.network.GitHubClient
 import com.nova.app.network.OpenAiClient
 import com.nova.app.ui.theme.ThemeMode
@@ -166,7 +167,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveSettings(baseUrl: String, model: String, apiKey: String) {
-        if (baseUrl.isNotBlank()) settings.baseUrl = baseUrl.trim()
+        if (baseUrl.isNotBlank()) settings.baseUrl = ChatEndpoint.normalizeBaseUrl(baseUrl)
         if (model.isNotBlank()) settings.model = model.trim()
         if (apiKey.isNotBlank()) settings.apiKey = apiKey.trim()
     }
@@ -229,29 +230,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val sb = StringBuilder()
             _streaming.value = ""
             if (usesConfiguredEndpoint()) {
-                withContext(Dispatchers.IO) {
-                    client.stream(
-                        baseUrl = settings.baseUrl,
-                        apiKey = settings.apiKey,
-                        model = settings.model,
-                        messages = history,
-                        onDelta = { delta ->
-                            sb.append(delta)
-                            _streaming.value = sb.toString()
-                        },
-                        onDone = { },
-                        onError = { msg -> _error.value = msg }
-                    )
+                // Порядок деградации: SSE-стрим → тот же запрос без стриминга →
+                // диагностика /v1/models → локальный ответ. Причина всегда в баннере.
+                var failure = withContext(Dispatchers.IO) { requestReply(history, sb, stream = true) }
+                if (sb.isEmpty() && failure != null) {
+                    failure = withContext(Dispatchers.IO) { requestReply(history, sb, stream = false) }
                 }
-                if (sb.isEmpty()) {
-                    // Сервер недоступен/ответил ошибкой — отвечаем локально,
-                    // чтобы пользователь всегда получил реакцию, а причина — в баннере выше.
-                    val localReply = withContext(Dispatchers.Default) {
-                        localEngine.generate(history)
+                if (sb.isEmpty() && failure != null) {
+                    val models = withContext(Dispatchers.IO) {
+                        client.probeModels(settings.baseUrl, settings.apiKey)
                     }
+                    failure = if (!models.isNullOrBlank()) {
+                        "$failure · но /v1/models отвечает, на сервере модель: $models"
+                    } else {
+                        "$failure · /v1/models тоже не ответил"
+                    }
+                    // Сервер недоступен/ответил ошибкой — отвечаем локально,
+                    // чтобы пользователь всегда получил реакцию.
+                    val localReply = withContext(Dispatchers.Default) { localEngine.generate(history) }
                     sb.append(localReply)
                     _streaming.value = sb.toString()
                 }
+                if (failure != null) _error.value = failure
             } else {
                 val localReply = withContext(Dispatchers.Default) {
                     localEngine.generate(history)
@@ -272,6 +272,43 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             _streaming.value = null
             _busy.value = false
+        }
+    }
+
+    /**
+     * Один запрос к OpenAI-совместимому API. Возвращает текст ошибки или null при успехе.
+     * Найденный ответ дописывается в [sb]; во время стриминга обновляется [_streaming].
+     */
+    private fun requestReply(
+        history: List<Pair<String, String>>,
+        sb: StringBuilder,
+        stream: Boolean
+    ): String? {
+        val produced = StringBuilder()
+        return try {
+            val full = client.chat(
+                baseUrl = settings.baseUrl,
+                apiKey = settings.apiKey,
+                model = settings.model,
+                messages = history,
+                stream = stream,
+                onDelta = { delta ->
+                    produced.append(delta)
+                    _streaming.value = sb.toString() + produced.toString()
+                }
+            )
+            if (produced.isEmpty() && full.isNotEmpty()) produced.append(full)
+            if (produced.isNotEmpty()) {
+                sb.append(produced)
+                _streaming.value = sb.toString()
+            }
+            null
+        } catch (error: Throwable) {
+            if (produced.isNotEmpty()) {
+                sb.append(produced)
+                _streaming.value = sb.toString()
+            }
+            error.message ?: error.javaClass.simpleName
         }
     }
 }
