@@ -46,8 +46,10 @@ class LlamaPromptTest {
             template = ChatTemplate.CHATML,
             maxChars = 400
         )
-        assertTrue(prompt.contains("сообщение-49\n"))
-        assertFalse(prompt.contains("сообщение-0\n"))
+        // Реплика заканчивается сразу перед служебным токеном, поэтому маркер
+        // конца реплики — <|im_end|>, а не перевод строки.
+        assertTrue(prompt.contains("сообщение-49<|im_end|>"))
+        assertFalse(prompt.contains("сообщение-0<|im_end|>"))
         assertTrue(prompt.length < 900)
     }
 
