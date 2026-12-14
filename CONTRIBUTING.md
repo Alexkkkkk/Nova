@@ -57,6 +57,10 @@ CI (`.github/workflows/ci.yml`) запускается автоматическ�
 3. Workflow `Release` соберёт подписанный APK и опубликует его в GitHub Releases.
    Нужны secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
+Для тестовой версии задайте prerelease-суффикс в `versionName` и теге, например
+`0.3.0-beta.1` / `v0.3.0-beta.1`. Теги с `-` публикуются как GitHub prerelease;
+теги без суффикса — как стабильный релиз.
+
 APK всех версий подписывается одним и тем же ключом — иначе автообновление внутри приложения
 не установится («Приложение не установлено»).
 
