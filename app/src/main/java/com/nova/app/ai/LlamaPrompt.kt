@@ -75,8 +75,10 @@ object LlamaPrompt {
 
     private fun chatMl(turns: List<Pair<String, String>>): String = buildString {
         turns.forEach { (role, text) ->
+            // Канонический ChatML: перевод строки только после служебного токена роли,
+            // содержимое заканчивается сразу перед <|im_end|> (так делают Qwen/Yi/Hermes).
             append("<|im_start|>").append(role).append('\n')
-            append(text).append('\n')
+            append(text)
             append("<|im_end|>\n")
         }
         append("<|im_start|>assistant\n")

@@ -25,7 +25,10 @@ class LlamaPromptTest {
         )
         assertTrue(prompt.startsWith("<|im_start|>system\nТы Nova<|im_end|>"))
         assertTrue(prompt.indexOf("Привет! Чем помочь?") < prompt.indexOf("Объясни RoPE"))
-        assertTrue(prompt.indexOf("Привет\n") < prompt.indexOf("Объясни RoPE"))
+        assertTrue(
+            prompt.indexOf("<|im_start|>user\nПривет<|im_end|>") <
+                prompt.indexOf("<|im_start|>user\nОбъясни RoPE<|im_end|>")
+        )
         assertTrue(prompt.endsWith("<|im_start|>assistant\n"))
     }
 
