@@ -16,8 +16,8 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.3.0-beta.1"
+        versionCode = 8
+        versionName = "0.3.0"
     }
 
     signingConfigs {
