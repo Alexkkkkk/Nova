@@ -16,6 +16,7 @@ from transformers import AutoModelForCausalLM
 
 from .core import LayerImportanceRouter, PatchHypernetwork, dynamic_lora_patches, freeze_model
 from .objectives import distillation_kl
+from .v2 import PatchHypernetworkV2
 
 
 class ProfileDataset(Dataset):
@@ -153,6 +154,12 @@ def main() -> None:
     parser.add_argument("--router-weight", default=1.0, type=float)
     parser.add_argument("--learning-rate", default=1e-4, type=float)
     parser.add_argument("--target-path", default="self_attn.q_proj")
+    parser.add_argument(
+        "--fake-quant-bits", default=0, type=int, choices=(0, 4, 8),
+        help="Use v2 fake-quantized patches (4/8); 0 keeps the v1 floating-point path",
+    )
+    parser.add_argument("--quant-group-size", default=32, type=int,
+                        help="Flattened per-example group size for 4-bit fake quantization")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--local-files-only", action="store_true")
     args = parser.parse_args()
@@ -160,6 +167,8 @@ def main() -> None:
         parser.error("epochs, batch-size, rank and top-k must be positive")
     if args.temperature <= 0 or args.learning_rate <= 0:
         parser.error("temperature and learning-rate must be positive")
+    if args.quant_group_size < 1:
+        parser.error("quant-group-size must be positive")
     if args.teacher == args.student:
         parser.error("Teacher and student must be distinct checkpoints")
 
@@ -184,9 +193,21 @@ def main() -> None:
         collate_fn=make_collator(int(pad_token_id)),
     )
     router = LayerImportanceRouter(emb_dim, num_layers).to(device)
-    hyper = PatchHypernetwork(
-        emb_dim, num_layers, rank=args.rank, layer_in_dim=in_dim, layer_out_dim=out_dim
-    ).to(device)
+    hyper_kwargs = {
+        "emb_dim": emb_dim,
+        "num_layers": num_layers,
+        "rank": args.rank,
+        "layer_in_dim": in_dim,
+        "layer_out_dim": out_dim,
+    }
+    if args.fake_quant_bits:
+        hyper = PatchHypernetworkV2(
+            **hyper_kwargs,
+            quant_bits=args.fake_quant_bits,
+            group_size=args.quant_group_size,
+        ).to(device)
+    else:
+        hyper = PatchHypernetwork(**hyper_kwargs).to(device)
     optimizer = torch.optim.AdamW(
         list(router.parameters()) + list(hyper.parameters()), lr=args.learning_rate
     )
@@ -213,6 +234,9 @@ def main() -> None:
         "num_layers": num_layers,
         "target_in_dim": in_dim,
         "target_out_dim": out_dim,
+        "hypernetwork_version": 2 if args.fake_quant_bits else 1,
+        "fake_quant_bits": args.fake_quant_bits,
+        "quant_group_size": args.quant_group_size,
     }, args.out / "config.pt")
     print(f"Saved router and hypernetwork checkpoints to {args.out}")
 
