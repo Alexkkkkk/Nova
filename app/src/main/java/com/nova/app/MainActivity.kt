@@ -258,7 +258,8 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onCheckForUpdates = {
                         checkForUpdates(showResult = true)
-                    }
+                    },
+                    versionName = currentVersion
                 )
 
                 if (updateDialogVisible) {
