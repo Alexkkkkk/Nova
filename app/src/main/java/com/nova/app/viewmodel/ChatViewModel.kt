@@ -243,6 +243,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         onError = { msg -> _error.value = msg }
                     )
                 }
+                if (sb.isEmpty()) {
+                    // Сервер недоступен/ответил ошибкой — отвечаем локально,
+                    // чтобы пользователь всегда получил реакцию, а причина — в баннере выше.
+                    val localReply = withContext(Dispatchers.Default) {
+                        localEngine.generate(history)
+                    }
+                    sb.append(localReply)
+                    _streaming.value = sb.toString()
+                }
             } else {
                 val localReply = withContext(Dispatchers.Default) {
                     localEngine.generate(history)

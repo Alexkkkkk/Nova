@@ -42,7 +42,11 @@ class OpenAiClient {
 
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
+            .apply {
+                // Локальные серверы (vLLM/SGLang/LM Studio) обычно работают без ключа —
+                // не отправляем пустой Bearer, который часть серверов считает ошибкой.
+                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
+            }
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
 

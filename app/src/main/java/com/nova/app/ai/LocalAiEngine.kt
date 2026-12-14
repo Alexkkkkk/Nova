@@ -28,7 +28,8 @@ class LocalAiEngine : AiEngine {
             normalized.matches(Regex(".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*")) ->
                 "Привет! Я Nova и работаю в автономном режиме прямо на устройстве. Чем помочь?"
 
-            normalized.contains("кто ты") || normalized.contains("что ты умеешь") ->
+            normalized.contains("кто ты") || normalized.contains("что ты умеешь") ||
+                normalized.contains("что умеешь") || normalized.contains("что можешь") ->
                 "Я локальный AI-слой Nova. Я могу работать без интернета и внешних API-ключей, " +
                     "помогать структурировать мысли, объяснять темы и составлять планы."
 
