@@ -6,11 +6,14 @@ import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "conversations")
@@ -23,6 +26,9 @@ data class ConversationEntity(
 
 @Entity(
     tableName = "messages",
+    // Индекс по FK: без него Room предупреждает о full table scan
+    // при каждом изменении родительской таблицы conversations.
+    indices = [Index("conversationId")],
     foreignKeys = [
         ForeignKey(
             entity = ConversationEntity::class,
@@ -67,7 +73,7 @@ interface ChatDao {
 
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -75,6 +81,16 @@ abstract class NovaDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
 
     companion object {
+        /** v1 -> v2: добавляем индекс messages.conversationId (без потери данных). */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "index_messages_conversationId ON messages(conversationId)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: NovaDatabase? = null
 
@@ -84,7 +100,10 @@ abstract class NovaDatabase : RoomDatabase() {
                     context.applicationContext,
                     NovaDatabase::class.java,
                     "nova.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
     }
 }
