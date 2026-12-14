@@ -17,6 +17,7 @@ kotlin {
 android {
     namespace = "com.nova.app"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.nova.app"
