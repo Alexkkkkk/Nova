@@ -3,7 +3,7 @@
 ## Требования
 
 - JDK 17
-- Android SDK 35 (`compileSdk = 35`)
+- Android SDK Platform 37 (`compileSdk = 37`; `targetSdk = 35`)
 - Gradle берётся из wrapper — ставить отдельно не нужно
 
 ## Локальная сборка
@@ -12,7 +12,7 @@
 git clone https://github.com/Alexkkkkk/Nova.git
 cd Nova
 ./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease   # без keystore собирается debug-ключом
+./gradlew assembleRelease   # локальная release-сборка без CI-keystore не подписана
 ```
 
 Если `./gradlew` не запускается: `chmod +x gradlew` (на Windows — `gradlew.bat`).
@@ -27,11 +27,16 @@ cd Nova
 ## Перед PR
 
 ```bash
-./gradlew assembleDebug     # должно собираться без ошибок
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-test.txt
+python -m pip install --index-url https://download.pytorch.org/whl/cpu -r training/requirements.txt
+python -m pytest -q
+./gradlew --no-daemon testDebugUnitTest lint assembleDebug
 ```
 
-CI (`.github/workflows/ci.yml`) запускается автоматически на push и PR в `main`
-и собирает debug-APK. Красный CI — блокер для мержа.
+CI (`.github/workflows/ci.yml`) запускается автоматически на push и PR в `main`: Python pytest,
+Android JVM unit tests, блокирующий lint и debug APK. Все обязательные проверки должны быть зелёными.
 
 ## Стиль кода
 
@@ -48,13 +53,13 @@ CI (`.github/workflows/ci.yml`) запускается автоматическ�
 
 ## Релиз
 
-1. Поднять `versionCode` и `versionName` в `app/build.gradle.kts`
-2. Смержить в `main`, затем:
+1. Установить `versionName` точно в соответствии с тегом `vMAJOR.MINOR.PATCH` (либо prerelease, например `0.3.4-beta.1`) и поднять `versionCode` выше, чем у каждого предыдущего релиза.
+2. Смержить коммит в `main`, затем создать и отправить тег:
    ```bash
-   git tag v0.3.0
-   git push origin v0.3.0
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
-3. Workflow `Release` соберёт подписанный APK и опубликует его в GitHub Releases.
+3. Workflow `Release` проверит принадлежность коммита `main`, соответствие версии и успешное прохождение Python/Android тестов и lint; затем соберёт подписанный APK и SHA-256 и опубликует GitHub Release.
    Нужны secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 Для тестовой версии задайте prerelease-суффикс в `versionName` и теге, например

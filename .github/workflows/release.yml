@@ -2,15 +2,79 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
-  workflow_dispatch:
+    tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
+    name: Verify release tag and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag is on main and matches app version
+        run: |
+          git fetch origin main --no-tags
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::Release tags must point to a commit reachable from main."
+            exit 1
+          }
+          python3 scripts/check_release_version.py --tag "$GITHUB_REF_NAME" --repo . --version-file app/build.gradle.kts
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-test.txt
+            training/requirements.txt
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu -r training/requirements.txt
+
+      - name: Run Python tests
+        run: python -m pytest -q
+
+      - name: Check Python syntax
+        run: python -m compileall -q training scripts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Android unit tests and lint
+        run: ./gradlew --no-daemon testDebugUnitTest lint
+
+  publish:
+    name: Build and publish signed APK
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -26,29 +90,53 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Постоянный ключ подписи: APK каждой версии подписывается ОДИНАКОВО,
-      # иначе Android отклоняет обновление ("Приложение не установлено")
-      - name: Decode signing keystore
+      # Secrets are only exposed to this step and the signed-build step; values are not written to GITHUB_ENV.
+      - name: Decode and validate signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/nova-keystore.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/nova-keystore.jks" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64 repository secret}"
+          : "${KEYSTORE_PASSWORD:?Missing KEYSTORE_PASSWORD repository secret}"
+          : "${KEY_ALIAS:?Missing KEY_ALIAS repository secret}"
+          : "${KEY_PASSWORD:?Missing KEY_PASSWORD repository secret}"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nova-keystore.jks"
+          test -s "$RUNNER_TEMP/nova-keystore.jks"
+          keytool -list -keystore "$RUNNER_TEMP/nova-keystore.jks" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
 
-      - name: Build signed APK
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/nova-keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
-      - name: Rename APK
+      - name: Prepare release APK and checksum
         id: apk
         run: |
+          set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          cp app/build/outputs/apk/release/app-release.apk "Nova-${VERSION}.apk"
-          echo "name=Nova-${VERSION}.apk" >> "$GITHUB_OUTPUT"
+          APK_NAME="Nova-${VERSION}.apk"
+          CHECKSUM_NAME="${APK_NAME}.sha256"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          sha256sum "$APK_NAME" > "$CHECKSUM_NAME"
+          echo "apk=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "checksum=$CHECKSUM_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.apk.outputs.name }}
+          files: |
+            ${{ steps.apk.outputs.apk }}
+            ${{ steps.apk.outputs.checksum }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nova-keystore.jks"

@@ -1,20 +1,83 @@
 name: "Dependabot auto-merge"
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
+  checks: read
   contents: write
   pull-requests: write
+
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   automerge:
     runs-on: ubuntu-latest
-    # Включаем авто-merge только для PR от Dependabot;
-    # merge выполнится сам, как только CI станет зелёным
-    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+    timeout-minutes: 45
+    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.draft == false }}
     steps:
-      - name: Enable auto-merge (squash)
-        run: gh pr merge --auto --squash "$PR_URL"
+      - name: Wait for Python and Android CI on this exact commit
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 2400))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            current_sha=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+            if [ "$current_sha" != "$PR_HEAD_SHA" ]; then
+              echo "PR head changed; this run will not merge a different commit."
+              exit 0
+            fi
+
+            checks=$(gh api "repos/$REPOSITORY/commits/$PR_HEAD_SHA/check-runs?per_page=100")
+            if jq -e '
+              [.check_runs[]
+               | select(.app.slug == "github-actions")
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK")]
+              | sort_by(.completed_at // .started_at // .created_at)
+              | group_by(.name)
+              | map(last) as $required
+              | ($required | length == 2)
+                and all($required[]; .status == "completed" and .conclusion == "success")
+            ' <<<"$checks" >/dev/null; then
+              break
+            fi
+
+            if jq -e '
+              [.check_runs[]
+               | select(.app.slug == "github-actions")
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK")
+              | sort_by(.completed_at // .started_at // .created_at)
+              | group_by(.name)
+              | map(last)
+              | any(.[]; .status == "completed" and .conclusion != "success")
+            ' <<<"$checks" >/dev/null; then
+              echo "CI failed for this Dependabot commit; leaving the PR open."
+              exit 1
+            fi
+            sleep 15
+          done
+
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "Timed out waiting for both CI jobs."
+            exit 1
+          fi
+
+          current_sha=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
+          if [ "$current_sha" != "$PR_HEAD_SHA" ]; then
+            echo "PR head changed before merge; leaving it open."
+            exit 0
+          fi
+
+          pr_id=$(gh pr view "$PR_URL" --json id --jq .id)
+          gh api graphql \
+            -f query='mutation($prId: ID!, $headSha: GitObjectID!) { mergePullRequest(input: {pullRequestId: $prId, mergeMethod: SQUASH, expectedHeadOid: $headSha}) { pullRequest { merged } } }' \
+            -F prId="$pr_id" \
+            -F headSha="$PR_HEAD_SHA" \
+            --jq 'if .data.mergePullRequest.pullRequest.merged then "merged" else error("GitHub did not merge the pull request") end'

@@ -1,16 +1,10 @@
-"""Базовый смоук-тест проекта Nova."""
+"""Smoke test for Nova's actual Python training package."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-import nova  # noqa: E402
+from training.nova_lm import ByteTokenizer
 
 
-def test_version():
-    assert nova.__version__ == "0.1.0"
+def test_byte_tokenizer_smoke():
+    tokenizer = ByteTokenizer()
+    text = "Nova is running!"
 
-
-def test_main():
-    assert nova.main() == "Nova is running!"
+    assert tokenizer.decode(tokenizer.encode(text)) == text
