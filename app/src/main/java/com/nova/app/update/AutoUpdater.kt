@@ -397,7 +397,14 @@ object AutoUpdater {
 
     private fun verifyApk(context: Context, apk: File, expectedVersionName: String) {
         @Suppress("DEPRECATION")
-        val archive = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+        val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        @Suppress("DEPRECATION")
+        val archive = context.packageManager.getPackageArchiveInfo(apk.absolutePath, archiveFlags)
             ?: throw IOException("Скачанный файл не является корректным APK.")
         if (archive.packageName != context.packageName) {
             throw IOException("APK предназначен для другого приложения; установка остановлена.")
@@ -406,10 +413,29 @@ object AutoUpdater {
             throw IOException("Версия внутри APK не совпадает с версией GitHub-релиза.")
         }
         @Suppress("DEPRECATION")
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installed = context.packageManager.getPackageInfo(context.packageName, archiveFlags)
         if (longVersionCode(archive) <= longVersionCode(installed)) {
             throw IOException("Версия APK не новее установленной; обновление не требуется.")
         }
+        if (!sameSigner(installed, archive)) {
+            throw IOException(
+                "APK подписан другим ключом. Удалите старую Nova и установите эту версию заново " +
+                    "(данные приложения могут быть удалены Android)."
+            )
+        }
+    }
+
+    private fun sameSigner(installed: PackageInfo, archive: PackageInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val installedSigners = installed.signingInfo?.apkContentsSigners ?: return false
+            val archiveSigners = archive.signingInfo?.apkContentsSigners ?: return false
+            return installedSigners.contentEquals(archiveSigners)
+        }
+        @Suppress("DEPRECATION")
+        val installedSignatures = installed.signatures ?: return false
+        @Suppress("DEPRECATION")
+        val archiveSignatures = archive.signatures ?: return false
+        return installedSignatures.contentEquals(archiveSignatures)
     }
 
     @Suppress("DEPRECATION")
