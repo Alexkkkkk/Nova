@@ -1,6 +1,7 @@
 name: Screenshot
 on:
-  workflow_dispatch:
+  push:
+    branches: [screenshot/nova-version]
 
 permissions:
   contents: read
