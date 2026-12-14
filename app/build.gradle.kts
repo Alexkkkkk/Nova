@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -8,9 +7,16 @@ plugins {
 // Постоянный ключ подписи (для автообновления). В CI задаётся через env из Secrets.
 val ciKeystorePath = System.getenv("KEYSTORE_PATH")
 
+// AGP 9 uses built-in Kotlin; configure its compiler at module level.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 android {
     namespace = "com.nova.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.nova.app"
@@ -51,10 +57,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-    // AGP 8.x: lintOptions{} удалён, используется lint{}
+    // Configure lint reporting without making lint warnings fail the build.
     // Линт не должен валить сборку — отчёт остаётся в app/build/reports/
     lint {
         abortOnError = false
@@ -67,7 +70,7 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
