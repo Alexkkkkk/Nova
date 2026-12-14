@@ -33,7 +33,7 @@ jobs:
           python3 scripts/check_release_version.py --tag "$GITHUB_REF_NAME" --repo . --version-file app/build.gradle.kts
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
