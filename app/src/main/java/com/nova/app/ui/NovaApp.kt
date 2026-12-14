@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
+fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: String) {
     val conversations by vm.conversations.collectAsState()
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
@@ -226,7 +226,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
                                 )
                             }
                             Text(
-                                text = "Nova",
+                                text = "Nova v$versionName",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp
@@ -439,7 +439,8 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
             onCheckForUpdates = {
                 showSettings = false
                 onCheckForUpdates()
-            }
+            },
+            versionName = versionName
         )
     }
     if (showGitHub) {
@@ -497,7 +498,8 @@ fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
     onOpenGitHub: () -> Unit,
-    onCheckForUpdates: () -> Unit
+    onCheckForUpdates: () -> Unit,
+    versionName: String
 ) {
     val currentTheme by vm.themeMode.collectAsState()
     val githubState by vm.githubState.collectAsState()
@@ -510,6 +512,11 @@ fun SettingsDialog(
         title = { Text("Настройки") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Nova v$versionName",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Text("Тема")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
