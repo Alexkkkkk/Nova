@@ -43,6 +43,23 @@ jobs:
       - name: Check Python syntax
         run: python -m compileall -q training scripts
 
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [python-tests, android-tests]
+    if: ${{ always() }}
+    steps:
+      - name: Require all CI jobs to pass
+        env:
+          PYTHON_RESULT: ${{ needs.python-tests.result }}
+          ANDROID_RESULT: ${{ needs.android-tests.result }}
+        run: |
+          if [[ "$PYTHON_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+            echo "::error::Python tests and Android checks must both pass."
+            exit 1
+          fi
+
   android-tests:
     name: Android unit tests, lint and debug APK
     runs-on: ubuntu-latest
