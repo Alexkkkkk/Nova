@@ -24,6 +24,9 @@ android {
         targetSdk = 35
         versionCode = 12
         versionName = "0.3.4"
+        // Название приложения в системе берётся из этого же versionName:
+        // «Nova 0.3.4» — без второго места, где версию нужно править вручную.
+        manifestPlaceholders["appVersionName"] = versionName ?: "dev"
     }
 
     signingConfigs {

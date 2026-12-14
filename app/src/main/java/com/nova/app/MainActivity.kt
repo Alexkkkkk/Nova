@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 if (checkingUpdates) return
                 checkingUpdates = true
                 updateError = null
-                updateCheckMessage = if (showResult) "Проверяем последнюю версию Nova…" else null
+                updateCheckMessage = if (showResult) "Проверяем последнюю версию Nova v$currentVersion…" else null
                 if (showResult) updateDialogVisible = true
 
                 scope.launch {
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                             }
                             downloadProgress = null
                         } else if (showResult) {
-                            updateCheckMessage = "Установлена последняя версия Nova ($currentVersion)."
+                            updateCheckMessage = "Установлена последняя версия Nova v$currentVersion."
                         }
                     } catch (error: Exception) {
                         if (showResult) {
@@ -258,11 +258,16 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onCheckForUpdates = {
                         checkForUpdates(showResult = true)
-                    }
+                    },
+                    versionName = currentVersion
                 )
 
                 if (updateDialogVisible) {
                     val info = updateInfo
+                    // Единая точка форматирования имён: «Nova v0.3.4».
+                    // Буква «v» живёт только в строках интерфейса, versionName — без неё.
+                    val installedAppName = "Nova v$currentVersion"
+                    val availableAppName = info?.let { "Nova v${it.versionName}" }
                     AlertDialog(
                         onDismissRequest = {
                             if (downloading) {
@@ -274,14 +279,14 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         title = {
-                            Text(if (info != null) "Доступно обновление" else "Обновления Nova")
+                            Text(if (availableAppName != null) "Доступно обновление $availableAppName" else "Обновления $installedAppName")
                         },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 when {
                                     checkingUpdates -> Text(updateCheckMessage ?: "Проверяем обновления…")
                                     downloading -> {
-                                        Text("Загрузка и проверка Nova ${info?.versionName ?: ""}…")
+                                        Text("Загрузка и проверка ${availableAppName ?: installedAppName}…")
                                         val progress = downloadProgress
                                         val fraction = progress?.fraction
                                         if (fraction == null) {
@@ -303,22 +308,22 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     installing -> Text(
-                                        "APK передан системному установщику Android. " +
+                                        "APK ${availableAppName ?: installedAppName} передан системному установщику Android. " +
                                             "Если появится запрос, подтвердите установку. Nova не устанавливает обновления без вашего подтверждения."
                                     )
                                     needsUnknownSourcesPermission -> Text(
-                                        "Android требует отдельно разрешить установку приложений из Nova. " +
+                                        "Android требует отдельно разрешить установку приложений из $installedAppName. " +
                                             "Откроется системная страница настроек; включите разрешение и вернитесь — установка продолжится."
                                     )
                                     info != null && downloadedApkPath != null -> Text(
-                                        "APK Nova ${downloadedApkVersion ?: info.versionName} загружен и проверен. Нажмите «Установить», чтобы передать его системному установщику Android."
+                                        "APK Nova v${downloadedApkVersion ?: info.versionName} загружен и проверен. Нажмите «Установить», чтобы передать его системному установщику Android."
                                     )
                                     info != null -> {
                                         val size = info.apkSizeBytes?.let {
                                             " Размер файла: ${Formatter.formatShortFileSize(this@MainActivity, it)}."
                                         }.orEmpty()
                                         Text(
-                                            "Nova ${info.versionName} доступна (установлена версия $currentVersion).$size " +
+                                            "${availableAppName ?: installedAppName} доступна (установлена $installedAppName).$size " +
                                                 "APK будет проверен перед установкой; Android попросит подтвердить обновление."
                                         )
                                         info.releaseNotes?.takeIf { it.isNotBlank() }?.let { notes ->

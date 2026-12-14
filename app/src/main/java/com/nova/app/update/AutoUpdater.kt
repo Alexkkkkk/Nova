@@ -125,7 +125,7 @@ object AutoUpdater {
                     ?: (0 until assets.length())
                         .map { assets.getJSONObject(it) }
                         .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-                    ?: throw IOException("В релизе Nova $latestVersion не найден APK.")
+                    ?: throw IOException("В релизе Nova v$latestVersion не найден APK.")
 
                 val downloadUrl = apkAsset.optString("browser_download_url")
                 val parsedUrl = Uri.parse(downloadUrl)

@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
+fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: String) {
     val conversations by vm.conversations.collectAsState()
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
@@ -226,7 +226,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
                                 )
                             }
                             Text(
-                                text = "Nova",
+                                text = "Nova v$versionName",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp
@@ -439,7 +439,8 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit) {
             onCheckForUpdates = {
                 showSettings = false
                 onCheckForUpdates()
-            }
+            },
+            versionName = versionName
         )
     }
     if (showGitHub) {
@@ -497,7 +498,8 @@ fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
     onOpenGitHub: () -> Unit,
-    onCheckForUpdates: () -> Unit
+    onCheckForUpdates: () -> Unit,
+    versionName: String
 ) {
     val currentTheme by vm.themeMode.collectAsState()
     val githubState by vm.githubState.collectAsState()
@@ -509,9 +511,29 @@ fun SettingsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Настройки") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Тема")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Nova v$versionName",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Тема",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = currentTheme == mode,
@@ -520,7 +542,8 @@ fun SettingsDialog(
                             },
                             label = {
                                 Text(
-                                    when (mode) {
+                                    maxLines = 1,
+                                    text = when (mode) {
                                         ThemeMode.SYSTEM -> "Системная"
                                         ThemeMode.LIGHT -> "Светлая"
                                         ThemeMode.DARK -> "Тёмная"
@@ -533,25 +556,39 @@ fun SettingsDialog(
                 Text(
                     "Без API-ключа Nova работает в автономном режиме на устройстве. " +
                         "Ключ внешнего провайдера — необязательная настройка и хранится " +
-                        "в шифрованном хранилище (AES-256)."
+                        "в шифрованном хранилище (AES-256).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
                     label = { Text("Base URL") },
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
+                    modifier = Modifier.fillMaxWidth(),
                     label = { Text("Модель") },
                     singleLine = true
                 )
-                TextButton(onClick = {
-                    baseUrl = "http://10.0.2.2:8000/v1"
-                    model = "kimi-k3"
-                    apiKey = ""
-                }) {
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ (необязательно)") },
+                    singleLine = true
+                )
+                FilledTonalButton(
+                    onClick = {
+                        baseUrl = "http://10.0.2.2:8000/v1"
+                        model = "kimi-k3"
+                        apiKey = ""
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text("Профиль локального Kimi K3")
                 }
                 Text(
@@ -559,16 +596,16 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ (необязательно)") },
-                    singleLine = true
-                )
-                FilledTonalButton(onClick = onOpenGitHub) {
+                FilledTonalButton(
+                    onClick = onOpenGitHub,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(githubState.connectedLogin?.let { "GitHub · @$it · код" } ?: "GitHub · подключить и отправить код")
                 }
-                TextButton(onClick = onCheckForUpdates) {
+                TextButton(
+                    onClick = onCheckForUpdates,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text("Проверить обновления")
                 }
             }
