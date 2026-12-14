@@ -3,6 +3,7 @@ package com.nova.app.data
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.File
 
 /**
  * Хранит настройки и API-ключ в EncryptedSharedPreferences (AES-256).
@@ -10,15 +11,7 @@ import androidx.security.crypto.MasterKey
  */
 class SettingsRepository private constructor(context: Context) {
 
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "nova_settings",
-        MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    private val prefs = openPreferences(context)
 
     var baseUrl: String
         get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
@@ -64,6 +57,29 @@ class SettingsRepository private constructor(context: Context) {
 
         @Volatile
         private var instance: SettingsRepository? = null
+
+        private fun openPreferences(context: Context) = try {
+            createPreferences(context)
+        } catch (_: Exception) {
+            // Android Keystore data can become unreadable after an OS restore or
+            // key invalidation. Reset only encrypted settings so the UI can start;
+            // the Room database with chat history is intentionally left untouched.
+            val sharedPrefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+            sharedPrefsDir.listFiles()
+                ?.filter { it.name.startsWith("nova_settings") }
+                ?.forEach { it.delete() }
+            createPreferences(context)
+        }
+
+        private fun createPreferences(context: Context) = EncryptedSharedPreferences.create(
+            context,
+            "nova_settings",
+            MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
 
         fun get(context: Context): SettingsRepository =
             instance ?: synchronized(this) {
