@@ -24,7 +24,15 @@ def load_tokens(path: Path, tokenizer: ByteTokenizer) -> torch.Tensor:
 
 
 def batch(tokens: torch.Tensor, batch_size: int, block_size: int, device: torch.device):
-    starts = torch.randint(0, len(tokens) - block_size - 1, (batch_size,))
+    if tokens.ndim != 1:
+        raise ValueError("tokens must be a one-dimensional tensor")
+    if batch_size < 1 or block_size < 1:
+        raise ValueError("batch_size and block_size must be positive")
+    # N tokens contain N - block_size valid next-token windows; randint's high is exclusive.
+    window_count = len(tokens) - block_size
+    if window_count < 1:
+        raise ValueError("training data must contain at least block_size + 1 tokens")
+    starts = torch.randint(0, window_count, (batch_size,))
     x = torch.stack([tokens[i : i + block_size] for i in starts])
     y = torch.stack([tokens[i + 1 : i + block_size + 1] for i in starts])
     return x.to(device), y.to(device)

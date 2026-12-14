@@ -36,11 +36,11 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 
 | Слой | Технологии |
 | --- | --- |
-| Язык / UI | Kotlin 2.0.21, Jetpack Compose, Material 3 |
-| Сборка | Gradle 8.9, AGP 8.7.3, JDK 17, `minSdk 26`, `targetSdk 35` |
-| Сеть | OkHttp 4.12, ручной SSE-разбор потока |
+| Язык / UI | Kotlin 2.5.0 (встроенный Kotlin в AGP), Jetpack Compose, Material 3 |
+| Сборка | Gradle wrapper 9.9.4, AGP 9.5.3, JDK 17, `compileSdk 37`, `minSdk 26`, `targetSdk 35` |
+| Сеть | OkHttp 5.5.1, ручной SSE-разбор потока |
 | GitHub | GitHub REST API, fine-grained token в EncryptedSharedPreferences |
-| Хранение | Room 2.6 (KSP), DataStore Preferences, EncryptedSharedPreferences |
+| Хранение | Room 2.8.5 (KSP), DataStore Preferences, EncryptedSharedPreferences |
 | Разметка | Markwon 4.6 |
 
 ### Структура
@@ -78,7 +78,7 @@ cd Nova
 ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Требуется JDK 17 и Android SDK 35. Файл `local.properties` с путём к SDK создаётся локально и не коммитится.
+Требуется JDK 17 и Android SDK Platform 37. Файл `local.properties` с путём к SDK создаётся локально и не коммитится.
 
 ### Настройка и первый запуск
 
@@ -131,11 +131,12 @@ MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-ca
 
 ### CI и релизы
 
-- **CI** (`.github/workflows/ci.yml`) — на push/PR в `main`: `assembleDebug` + APK как артефакт.
-- **Release** (`.github/workflows/release.yml`) — по тегу `v*`: сборка подписанного APK и публикация в GitHub Releases.
-- Обновление версии: поднять `versionCode` и `versionName` в `app/build.gradle.kts`, затем:
+- **CI** (`.github/workflows/ci.yml`) — Python `pytest` (включая PROTEUS и обучение), Android `testDebugUnitTest`, блокирующий lint и `assembleDebug`; APK и lint-отчёт доступны как артефакты.
+- **Auto-merge** (`.github/workflows/dependabot-automerge.yml`) — обычные не-draft PR из этой репозитории squash-сливаются только после успеха обоих CI job для того же commit; PR из форков остаются ручными.
+- **Release** (`.github/workflows/release.yml`) — только по тегу `v*`: проверяет принадлежность коммита `main`, совпадение тега с `versionName` и рост `versionCode`, повторно запускает тесты и lint, собирает подписанный APK и SHA-256 и публикует GitHub Release.
+- Обновление версии: установить `versionName` точно в формат `MAJOR.MINOR.PATCH` из тега и увеличить `versionCode` относительно всех предыдущих релизов; после merge в `main`:
   ```bash
-  git tag v0.3.0 && git push origin v0.3.0
+  git tag vX.Y.Z && git push origin vX.Y.Z
   ```
 
 Подписанный релиз требует repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
@@ -170,7 +171,8 @@ cd Nova
 ```
 
 Configure the provider in the app's settings (Base URL, API key, model). The key is stored on-device
-only and is never committed.
+only and is never committed. Building requires JDK 17 and Android SDK Platform 37; CI runs Python
+and Android unit tests, lint, and a debug APK build before changes are accepted.
 
 ---
 

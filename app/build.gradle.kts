@@ -22,8 +22,8 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.3"
+        versionCode = 12
+        versionName = "0.3.4"
     }
 
     signingConfigs {
@@ -57,11 +57,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    // Configure lint reporting without making lint warnings fail the build.
-    // Линт не должен валить сборку — отчёт остаётся в app/build/reports/
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 
     buildFeatures {
@@ -70,6 +68,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 

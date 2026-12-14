@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Gradle / Android зависимости
+  # Android and Kotlin dependencies
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
@@ -15,11 +15,38 @@ updates:
       kotlin:
         patterns: ["org.jetbrains.kotlin*"]
 
+  # Python tests
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(python-test)"
+    groups:
+      test-dependencies:
+        patterns: ["pytest*"]
+
+  # PyTorch training dependencies
+  - package-ecosystem: "pip"
+    directory: "/training"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(training)"
+    groups:
+      pytorch:
+        patterns: ["torch*"]
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(ci)"
