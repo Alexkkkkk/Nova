@@ -29,8 +29,8 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.3.7"
+        versionCode = 16
+        versionName = "0.3.8"
         // Название приложения в системе берётся из этого же versionName:
         // «Nova 0.3.6» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"
@@ -100,6 +100,9 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // JVM-тесты разбора ответов: android.jar в unit-тестах — заглушка (Method not mocked),
+    // поэтому org.json нужен реальный, как в runtime на устройстве.
+    testImplementation("org.json:json:20240303")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
