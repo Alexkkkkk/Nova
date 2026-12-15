@@ -246,9 +246,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         "$failure · /v1/models тоже не ответил"
                     }
                     // Сервер недоступен/ответил ошибкой — отвечаем локально,
-                    // чтобы пользователь всегда получил реакцию.
+                    // чтобы пользователь всегда получил реакцию. Ответ помечается,
+                    // чтобы rule-based заглушку нельзя было принять за ответ модели.
                     val localReply = withContext(Dispatchers.Default) { localEngine.generate(history) }
-                    sb.append(localReply)
+                    sb.append("[Автономный режим — сервер недоступен]\n\n").append(localReply)
                     _streaming.value = sb.toString()
                 }
                 if (failure != null) _error.value = failure

@@ -6,7 +6,7 @@ Nova can connect to a GitHub account with a user-provided fine-grained personal 
 
 1. In GitHub, create a **fine-grained personal access token**.
 2. Restrict repository access to only the repository Nova should write to.
-3. Grant repository permission **Contents: Read and write**. Do not grant administration, workflow, or organization permissions for this feature.
+3. Grant repository permission **Contents: Read and write** — write is required because Nova creates commits on your behalf. Do not grant administration, workflow, or organization permissions for this feature.
 4. Set an expiration date where practical. If using an organization repository, complete any required organization approval.
 5. In Nova open **Settings (gear) → GitHub · подключить и отправить код**, paste the token, and choose **Проверить и подключить**. Nova verifies it with `GET /user` and saves it only after successful validation.
 

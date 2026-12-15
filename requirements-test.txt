@@ -1,1 +1,2 @@
+# Тестовые зависимости Nova. CI использует Python 3.12 (.github/workflows/ci.yml).
 pytest>=9.2.0,<10
