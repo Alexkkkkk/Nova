@@ -1,7 +1,7 @@
 # Nova
 
-Лёгкий Android-клиент для общения с LLM через любой OpenAI-совместимый API.
-A lightweight Android chat client for any OpenAI-compatible LLM API.
+Лёгкое автономное Android-приложение Nova с собственным локальным AI-слоем.
+Nova is a local-only Android application with its own on-device AI layer.
 
 [![CI](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml)
 [![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
@@ -13,24 +13,22 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 ## 🇷🇺 Русский
 
 **Nova** — нативное Android-приложение (Kotlin + Jetpack Compose) для переписки с языковыми моделями.
-Работает автономно без внешних ключей благодаря встроенному локальному AI-слою. При желании
-можно подключить DeepSeek, OpenAI, OpenRouter, Moonshot (Kimi) или любой сервер, совместимый с
-`/v1/chat/completions`. Ключ API хранится только на устройстве и никогда не попадает в код или репозиторий.
+Работает только на устройстве: сообщения не отправляются сторонним AI-провайдерам,
+внешние AI-ключи и OpenAI-совместимые серверы отключены.
 
 ### Возможности
 
 - 💬 **Стриминговый чат** (SSE): ответ печатается по мере генерации
-- 🧠 **Автономный AI-слой**: локальные ответы без сети, регистрации и API-ключа
+- 🧠 **Собственный AI-слой**: локальные ответы без сети, регистрации и API-ключа
 - 🧪 **PROTEUS (эксперимент)**: PyTorch-модуль маршрутизации и динамических LoRA-патчей; пока не подключён к Android-инференсу
 - 🗂 **История диалогов** в Room: список чатов, переключение, удаление
 - 🎨 **Тёмная / светлая / системная тема** (DataStore)
 - 🎤 **Голосовой ввод** через `RecognizerIntent` (ru-RU)
 - 📝 **Markdown** в ответах модели (Markwon)
-- 🔑 **Настройки подключения**: Base URL, API-ключ, модель — в `EncryptedSharedPreferences` (AES-256)
+- 📦 **Локальные модели**: импорт GGUF во внутреннее хранилище приложения
 - 🐙 **GitHub**: подключение fine-grained token и создание/обновление файла отдельным commit через GitHub API
 - 🔄 **Автообновление** из GitHub Releases (проверка при запуске, скачивание APK, установка)
 - 🤖 **CI/CD**: сборка debug-APK на каждый push/PR, подписанный релиз по тегу `v*`
-- 🛰️ **Локальный Kimi K3**: готовый профиль для собственного vLLM/SGLang-сервера без обязательного API-ключа; веса и серверная GPU-инфраструктура в APK не включаются
 
 ### Стек
 
@@ -38,7 +36,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 | --- | --- |
 | Язык / UI | Kotlin 2.5.0 (встроенный Kotlin в AGP), Jetpack Compose, Material 3 |
 | Сборка | Gradle wrapper 9.9.4, AGP 9.5.3, JDK 17, `compileSdk 37`, `minSdk 26`, `targetSdk 35` |
-| Сеть | OkHttp 5.5.1, SSE-разбор покрыт unit-тестами (`ChatProtocolTest`) + fallback без стриминга |
+| Сеть | Не используется для AI-инференса; интернет нужен только для необязательных GitHub-функций |
 | GitHub | GitHub REST API, fine-grained token в EncryptedSharedPreferences |
 | Хранение | Room 2.8.5 (KSP), DataStore Preferences, EncryptedSharedPreferences |
 | Разметка | Markwon 4.6 |
@@ -50,8 +48,8 @@ Nova/
 ├── app/src/main/java/com/nova/app/
 │   ├── MainActivity.kt            # точка входа, проверка обновлений
 │   ├── data/                      # SettingsRepository, ThemeRepository, Room (db/)
-│   ├── ai/LocalAiEngine.kt         # автономный AI-слой без внешних сервисов
-│   ├── network/OpenAiClient.kt    # необязательный клиент Chat Completions API
+│   ├── ai/LocalAiEngine.kt         # встроенный автономный fallback
+│   ├── ai/LlamaCppEngine.kt        # локальный GGUF-инференс через llama.cpp
 │   ├── network/GitHubClient.kt    # проверка токена и коммит файла через GitHub REST API
 │   ├── ui/                        # NovaApp.kt (Compose), theme/Theme.kt
 │   ├── update/AutoUpdater.kt      # автообновление через GitHub Releases
@@ -84,19 +82,26 @@ cd Nova
 
 1. Установите APK (из [Releases](https://github.com/Alexkkkkk/Nova/releases) или собранный локально).
 2. Без настроек приложение сразу работает в автономном режиме на устройстве.
-   Для подключения внешнего провайдера откройте настройки (иконка шестерёнки) и укажите:
-   - **Base URL** — например `https://api.deepseek.com/v1` (значение по умолчанию), `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`;
-   - **API-ключ** провайдера;
-   - **Модель** — например `deepseek-chat`, `gpt-4o-mini`.
-3. Напишите первое сообщение. При стандартном URL и пустом ключе используется `LocalAiEngine`; для явно выбранного локального Kimi-сервера ключ может оставаться пустым.
+3. Для более сильного локального inference откройте **Настройки → Собственный AI-слой → Импортировать GGUF-модель**.
+4. Напишите сообщение. Nova использует только локальную GGUF-модель или встроенный `LocalAiEngine`.
 
-> ⚠️ В автономном режиме сетевые запросы к AI-провайдерам не выполняются. При подключении внешнего
-> провайдера ключ не хранится в репозитории и запросы идут напрямую с устройства к выбранному серверу.
+> ⚠️ Внешние AI-провайдеры удалены из приложения. AI-инференс выполняется только локально.
 
-`LocalAiEngine` — не нейросеть, а детерминированный rule-based слой (шаблоны + regex) для
-офлайн-заглушки. Целевой путь локального инференса — `LlamaCppEngine` на llama.cpp
-([`docs/llamacpp-engine.md`](docs/llamacpp-engine.md)); включается сборкой с флагом
-`-Pnova.enableNative=true`.
+`LocalAiEngine` — встроенный детерминированный fallback (шаблоны + regex), который гарантирует
+ответ даже без модели. Для настоящего локального inference в приложении теперь можно открыть
+**Настройки → Собственный AI-слой → Импортировать GGUF-модель**: Nova скопирует файл во
+внутреннее хранилище приложения и будет использовать `LlamaCppEngine` без сети. Если native
+библиотека или модель недоступны, движок автоматически вернётся к `LocalAiEngine`.
+
+Для реальной генерации llama.cpp подключается как сабмодуль и собирается так:
+
+```bash
+git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
+./gradlew assembleDebug -Pnova.enableNative=true
+```
+
+Без native-сборки UI и fallback остаются работоспособными, но импортированная GGUF-модель
+не будет исполняться — приложение явно деградирует к встроенному автономному слою.
 
 ### Отправка кода в GitHub
 
@@ -130,7 +135,6 @@ python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
 Подробности и ограничения учебной конфигурации — в [`training/README.md`](training/README.md).
 Практические решения для запуска на телефоне — в [`docs/mobile-inference.md`](docs/mobile-inference.md):
 MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-cache и chunked loading.
-Подключение большого open-weight Kimi K3 через собственный OpenAI-совместимый сервер описано в [`docs/kimi-k3.md`](docs/kimi-k3.md).
 Экспериментальная идея генеративных весов SeedLM описана в [`docs/seedlm.md`](docs/seedlm.md);
 её бюджет можно оценить командой `python -m training.seedlm_profile`. Это исследовательская
 гипотеза, а не готовая замена llama.cpp/MNN.
@@ -161,11 +165,10 @@ MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-ca
 
 ## 🇬🇧 English
 
-**Nova** is a native Android client (Kotlin + Jetpack Compose) for chatting with LLMs through any
-OpenAI-compatible `/v1/chat/completions` endpoint — DeepSeek, OpenAI, OpenRouter, Moonshot and others.
+**Nova** is a native Android client (Kotlin + Jetpack Compose) with a local-only AI layer.
 
-Features: SSE streaming chat, Room-backed conversation history, dark/light/system theme, voice input,
-Markdown rendering, encrypted local storage of the API key, GitHub-Releases auto-update, and CI that
+Features: local inference, Room-backed conversation history, dark/light/system theme, voice input,
+Markdown rendering, encrypted local storage, GitHub-Releases auto-update, and CI that
 builds a debug APK on every push plus a signed release on `v*` tags. Nova can also create or update a
 single file in a GitHub repository as a commit using a user-provided fine-grained token stored in
 Android encrypted preferences. The code editor can be prefilled from the latest assistant reply for review before publishing.

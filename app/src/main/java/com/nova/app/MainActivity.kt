@@ -81,6 +81,12 @@ class MainActivity : ComponentActivity() {
                 permissionSettingsReturned = true
             }
 
+            val localModelLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                uri?.let(vm::importLocalModel)
+            }
+
             fun checkForUpdates(showResult: Boolean) {
                 if (checkingUpdates) return
                 checkingUpdates = true
@@ -258,6 +264,9 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onCheckForUpdates = {
                         checkForUpdates(showResult = true)
+                    },
+                    onPickLocalModel = {
+                        localModelLauncher.launch(arrayOf("application/octet-stream", "application/*", "*/*"))
                     },
                     versionName = currentVersion
                 )

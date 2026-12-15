@@ -6,26 +6,25 @@ import androidx.security.crypto.MasterKey
 import java.io.File
 
 /**
- * Хранит настройки и API-ключ в EncryptedSharedPreferences (AES-256).
- * Ключ никогда не попадает в код, логи или репозиторий.
+ * Хранит только локальные настройки и GitHub-учётные данные в
+ * EncryptedSharedPreferences (AES-256).
  */
 class SettingsRepository private constructor(context: Context) {
 
-    private val prefs = openPreferences(context)
+    private val prefs = openPreferences(context).also {
+        // Миграция после удаления внешних AI-провайдеров: старые значения
+        // не должны оставаться даже в зашифрованном хранилище.
+        it.edit()
+            .remove("base_url")
+            .remove("model")
+            .remove("api_key")
+            .apply()
+    }
 
-    var baseUrl: String
-        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
-        set(value) = prefs.edit().putString(KEY_BASE_URL, value).apply()
-
-    var model: String
-        get() = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
-        set(value) = prefs.edit().putString(KEY_MODEL, value).apply()
-
-    var apiKey: String
-        get() = prefs.getString(KEY_API_KEY, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_API_KEY, value).apply()
-
-    val hasApiKey: Boolean get() = apiKey.isNotBlank()
+    /** Путь к импортированной пользователем локальной модели GGUF. */
+    var localModelPath: String
+        get() = prefs.getString(KEY_LOCAL_MODEL_PATH, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LOCAL_MODEL_PATH, value).apply()
 
     /** Fine-grained GitHub token; stored only in EncryptedSharedPreferences. */
     var githubToken: String
@@ -46,12 +45,7 @@ class SettingsRepository private constructor(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
-        const val DEFAULT_MODEL = "deepseek-chat"
-
-        private const val KEY_BASE_URL = "base_url"
-        private const val KEY_MODEL = "model"
-        private const val KEY_API_KEY = "api_key"
+        private const val KEY_LOCAL_MODEL_PATH = "local_model_path"
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_LOGIN = "github_login"
 

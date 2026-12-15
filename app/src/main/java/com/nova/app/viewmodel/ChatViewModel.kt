@@ -1,18 +1,18 @@
 package com.nova.app.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
+import com.nova.app.ai.LlamaCppEngine
 import com.nova.app.ai.LocalAiEngine
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.NovaDatabase
-import com.nova.app.network.ChatEndpoint
 import com.nova.app.network.GitHubClient
-import com.nova.app.network.OpenAiClient
 import com.nova.app.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class GitHubUiState(
     val connectedLogin: String? = null,
@@ -45,10 +46,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val dao = NovaDatabase.get(app).chatDao()
     private val settings = SettingsRepository.get(app)
-    private val client = OpenAiClient()
     private val githubClient = GitHubClient()
-    private val localEngine: AiEngine = LocalAiEngine()
+    private val fallbackEngine: AiEngine = LocalAiEngine()
+    private var localEngine: LlamaCppEngine? = null
+    private var localEnginePath: String? = null
     private val themeRepository = ThemeRepository.get(app)
+
+    private val _localModelPath = MutableStateFlow(settings.localModelPath)
+    val localModelPath: StateFlow<String> = _localModelPath
 
     val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -82,13 +87,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     )
     val githubState: StateFlow<GitHubUiState> = _githubState
 
-    fun currentBaseUrl(): String = settings.baseUrl
-    fun currentModel(): String = settings.model
-    fun hasApiKey(): Boolean = settings.hasApiKey
+    fun localModelDescription(): String {
+        val path = settings.localModelPath
+        return if (path.isBlank()) {
+            "Встроенный автономный слой активен. Можно импортировать GGUF-модель для полноценного локального inference."
+        } else if (!File(path).isFile) {
+            "Локальная модель не найдена: $path"
+        } else {
+            "Локальная GGUF-модель: ${File(path).name}"
+        }
+    }
 
-    /** True when the user explicitly selected a non-default endpoint, including a local Kimi server. */
-    fun usesConfiguredEndpoint(): Boolean =
-        settings.hasApiKey || settings.baseUrl != SettingsRepository.DEFAULT_BASE_URL
+    /** Копирует модель во внутреннее хранилище приложения; исходный URI больше не нужен. */
+    fun importLocalModel(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
+                val target = File(modelsDir, "nova-model.gguf")
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Не удалось открыть выбранный файл")
+                }
+                closeLocalEngine()
+                settings.localModelPath = target.absolutePath
+                _localModelPath.value = target.absolutePath
+                _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
+            } catch (error: Exception) {
+                _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
+            }
+        }
+    }
+
+    fun clearLocalModel() {
+        closeLocalEngine()
+        settings.localModelPath = ""
+        _localModelPath.value = ""
+        _error.value = "Локальная GGUF-модель отключена. Работает встроенный автономный слой."
+    }
 
     fun connectGitHub(token: String) {
         val cleanToken = token.trim()
@@ -166,12 +202,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveSettings(baseUrl: String, model: String, apiKey: String) {
-        if (baseUrl.isNotBlank()) settings.baseUrl = ChatEndpoint.normalizeBaseUrl(baseUrl)
-        if (model.isNotBlank()) settings.model = model.trim()
-        if (apiKey.isNotBlank()) settings.apiKey = apiKey.trim()
-    }
-
     fun newConversation() {
         _currentConversationId.value = null
         _error.value = null
@@ -229,37 +259,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = null
             val sb = StringBuilder()
             _streaming.value = ""
-            if (usesConfiguredEndpoint()) {
-                // Порядок деградации: SSE-стрим → тот же запрос без стриминга →
-                // диагностика /v1/models → локальный ответ. Причина всегда в баннере.
-                var failure = withContext(Dispatchers.IO) { requestReply(history, sb, stream = true) }
-                if (sb.isEmpty() && failure != null) {
-                    failure = withContext(Dispatchers.IO) { requestReply(history, sb, stream = false) }
-                }
-                if (sb.isEmpty() && failure != null) {
-                    val models = withContext(Dispatchers.IO) {
-                        client.probeModels(settings.baseUrl, settings.apiKey)
-                    }
-                    failure = if (!models.isNullOrBlank()) {
-                        "$failure · но /v1/models отвечает, на сервере модель: $models"
-                    } else {
-                        "$failure · /v1/models тоже не ответил"
-                    }
-                    // Сервер недоступен/ответил ошибкой — отвечаем локально,
-                    // чтобы пользователь всегда получил реакцию. Ответ помечается,
-                    // чтобы rule-based заглушку нельзя было принять за ответ модели.
-                    val localReply = withContext(Dispatchers.Default) { localEngine.generate(history) }
-                    sb.append("[Автономный режим — сервер недоступен]\n\n").append(localReply)
-                    _streaming.value = sb.toString()
-                }
-                if (failure != null) _error.value = failure
-            } else {
-                val localReply = withContext(Dispatchers.Default) {
-                    localEngine.generate(history)
-                }
-                sb.append(localReply)
-                _streaming.value = sb.toString()
+            val localReply = withContext(Dispatchers.Default) {
+                generateLocally(history)
             }
+            sb.append(localReply)
+            _streaming.value = sb.toString()
             if (sb.isNotEmpty()) {
                 dao.insertMessage(
                     MessageEntity(
@@ -276,40 +280,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Один запрос к OpenAI-совместимому API. Возвращает текст ошибки или null при успехе.
-     * Найденный ответ дописывается в [sb]; во время стриминга обновляется [_streaming].
-     */
-    private fun requestReply(
-        history: List<Pair<String, String>>,
-        sb: StringBuilder,
-        stream: Boolean
-    ): String? {
-        val produced = StringBuilder()
-        return try {
-            val full = client.chat(
-                baseUrl = settings.baseUrl,
-                apiKey = settings.apiKey,
-                model = settings.model,
-                messages = history,
-                stream = stream,
-                onDelta = { delta ->
-                    produced.append(delta)
-                    _streaming.value = sb.toString() + produced.toString()
-                }
-            )
-            if (produced.isEmpty() && full.isNotEmpty()) produced.append(full)
-            if (produced.isNotEmpty()) {
-                sb.append(produced)
-                _streaming.value = sb.toString()
-            }
-            null
-        } catch (error: Throwable) {
-            if (produced.isNotEmpty()) {
-                sb.append(produced)
-                _streaming.value = sb.toString()
-            }
-            error.message ?: error.javaClass.simpleName
+    private fun generateLocally(history: List<Pair<String, String>>): String {
+        val path = settings.localModelPath
+        if (path.isBlank() || !File(path).isFile) return fallbackEngine.generate(history)
+        if (localEngine == null || localEnginePath != path) {
+            localEngine?.close()
+            localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
+            localEnginePath = path
         }
+        return localEngine?.generate(history) ?: fallbackEngine.generate(history)
+    }
+
+    private fun closeLocalEngine() {
+        localEngine?.close()
+        localEngine = null
+        localEnginePath = null
+    }
+
+    override fun onCleared() {
+        closeLocalEngine()
+        super.onCleared()
     }
 }

@@ -92,7 +92,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: String) {
+fun NovaApp(
+    vm: ChatViewModel,
+    onCheckForUpdates: () -> Unit,
+    onPickLocalModel: () -> Unit,
+    versionName: String
+) {
     val conversations by vm.conversations.collectAsState()
     val messages by vm.messages.collectAsState()
     val streaming by vm.streaming.collectAsState()
@@ -322,38 +327,26 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: Strin
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
-                                if (!vm.usesConfiguredEndpoint()) {
-                                    Spacer(Modifier.height(22.dp))
-                                    FilledTonalButton(onClick = { showSettings = true }) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_settings),
-                                            contentDescription = null
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Настроить внешний провайдер")
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = "Автономный режим активен — API-ключ не требуется",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
+                                Spacer(Modifier.height(18.dp))
+                                Text(
+                                    text = "Автономный режим: Nova использует только собственный AI-слой на устройстве.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SuggestionChip(
+                                        onClick = { input = "Помоги придумать идею для проекта" },
+                                        label = { Text("Найти идею") }
                                     )
-                                } else {
-                                    Spacer(Modifier.height(18.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        SuggestionChip(
-                                            onClick = { input = "Помоги придумать идею для проекта" },
-                                            label = { Text("Найти идею") }
-                                        )
-                                        SuggestionChip(
-                                            onClick = { input = "Объясни сложную тему простыми словами" },
-                                            label = { Text("Объяснить тему") }
-                                        )
-                                    }
+                                    SuggestionChip(
+                                        onClick = { input = "Объясни сложную тему простыми словами" },
+                                        label = { Text("Объяснить тему") }
+                                    )
                                 }
                             }
                         }
@@ -432,6 +425,7 @@ fun NovaApp(vm: ChatViewModel, onCheckForUpdates: () -> Unit, versionName: Strin
         SettingsDialog(
             vm = vm,
             onDismiss = { showSettings = false },
+            onPickLocalModel = onPickLocalModel,
             onOpenGitHub = {
                 showSettings = false
                 showGitHub = true
@@ -497,15 +491,14 @@ fun MarkdownText(markdown: String) {
 fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
+    onPickLocalModel: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit,
     versionName: String
 ) {
     val currentTheme by vm.themeMode.collectAsState()
+    val localModelPath by vm.localModelPath.collectAsState()
     val githubState by vm.githubState.collectAsState()
-    var baseUrl by remember { mutableStateOf(vm.currentBaseUrl()) }
-    var model by remember { mutableStateOf(vm.currentModel()) }
-    var apiKey by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -554,48 +547,33 @@ fun SettingsDialog(
                     }
                 }
                 Text(
-                    "Без API-ключа Nova работает в автономном режиме на устройстве. " +
-                        "Ключ внешнего провайдера — необязательная настройка и хранится " +
-                        "в шифрованном хранилище (AES-256).",
+                    "Внешние AI-провайдеры отключены. Nova работает только с собственным " +
+                        "AI-слоем на устройстве и не отправляет сообщения в интернет.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Base URL") },
-                    singleLine = true
+                Text(
+                    "Собственный AI-слой",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Модель") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(if (vm.hasApiKey()) "Новый API-ключ (уже задан)" else "API-ключ (необязательно)") },
-                    singleLine = true
+                Text(
+                    vm.localModelDescription(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FilledTonalButton(
-                    onClick = {
-                        baseUrl = "http://10.0.2.2:8000/v1"
-                        model = "kimi-k3"
-                        apiKey = ""
-                    },
+                    onClick = onPickLocalModel,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Профиль локального Kimi K3")
+                    Text(if (localModelPath.isBlank()) "Импортировать GGUF-модель" else "Заменить GGUF-модель")
                 }
-                Text(
-                    "Профиль работает с вашим локальным сервером vLLM/SGLang; APK не скачивает веса K3 и не отправляет запросы Moonshot.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (localModelPath.isNotBlank()) {
+                    TextButton(
+                        onClick = vm::clearLocalModel,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Отключить локальную модель") }
+                }
                 FilledTonalButton(
                     onClick = onOpenGitHub,
                     modifier = Modifier.fillMaxWidth()
@@ -612,7 +590,6 @@ fun SettingsDialog(
         },
         confirmButton = {
             Button(onClick = {
-                vm.saveSettings(baseUrl, model, apiKey)
                 onDismiss()
             }) { Text("Сохранить") }
         },
