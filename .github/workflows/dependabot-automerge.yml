@@ -70,6 +70,14 @@ jobs:
             exit 1
           fi
 
+          # Чувствительные файлы не сливаются автоматически — только вручную.
+          sensitive=$(gh pr view "$PR_URL" --json files --jq \
+            '[.files[].path | select(startswith(".github/") or . == "SECURITY.md" or startswith("gradle/wrapper/"))] | length')
+          if [ "$sensitive" != "0" ]; then
+            echo "PR touches sensitive paths (.github/, SECURITY.md, gradle/wrapper/); manual review required."
+            exit 0
+          fi
+
           current_sha=$(gh pr view "$PR_URL" --json headRefOid --jq .headRefOid)
           if [ "$current_sha" != "$PR_HEAD_SHA" ]; then
             echo "PR head changed before merge; leaving it open."
