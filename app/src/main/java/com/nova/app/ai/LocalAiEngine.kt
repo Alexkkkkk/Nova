@@ -1,5 +1,7 @@
 package com.nova.app.ai
 
+import java.util.regex.Pattern
+
 /**
  * Контракт AI-слоя Nova. Реализации не обязаны знать о UI, сети или хранилище.
  */
@@ -16,6 +18,16 @@ interface AiEngine {
  * реализацию, не меняя ChatViewModel и интерфейс приложения.
  */
 class LocalAiEngine : AiEngine {
+    // UNICODE_CHARACTER_CLASS обязателен: без него \b в Java-регулярках
+    // не считает кириллицу словесным символом, и \bпривет\b не совпадает никогда.
+    // В Kotlin RegexOption этого флага нет, поэтому собираем Pattern напрямую.
+    private val greetingRegex: Regex = Pattern
+        .compile(
+            ".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*",
+            Pattern.UNICODE_CHARACTER_CLASS
+        )
+        .toRegex()
+
     override fun generate(messages: List<Pair<String, String>>): String {
         val prompt = messages.lastOrNull { it.first == "user" }
             ?.second
@@ -27,12 +39,8 @@ class LocalAiEngine : AiEngine {
         return when {
             // ВАЖНО: без UNICODE_CHARACTER_CLASS \b в Java-регулярках не считает
             // кириллицу словесным символом, поэтому \bпривет\b никогда не совпадает.
-            normalized.matches(
-                Regex(
-                    ".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*",
-                    RegexOption.UNICODE_CHARACTER_CLASS
-                )
-            ) ->
+            // В Kotlin RegexOption этого флага нет — собираем Pattern напрямую.
+            normalized.matches(greetingRegex) ->
                 "Привет! Я Nova и работаю в автономном режиме прямо на устройстве. Чем помочь?"
 
             normalized.contains("кто ты") || normalized.contains("что ты умеешь") ||
@@ -106,3 +114,4 @@ class LocalAiEngine : AiEngine {
             "Чтобы получить более полезный результат, укажите цель, ограничения и " +
             "формат ответа (например: список шагов, сравнение или готовый текст)."
 }
+
