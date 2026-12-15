@@ -27,15 +27,17 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.4.2"
+        versionCode = 21
+        versionName = "0.4.3"
         // Название приложения в системе берётся из этого же versionName:
         // «Nova 0.3.6» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"
 
         if (enableNative) {
-            // Только нужные ABI: arm — для устройств, x86_64 — для эмулятора.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+            // llama.cpp использует FP16-интринсики, недоступные в armeabi-v7a
+            // при текущем Android NDK; поддерживаем современные ARM-устройства
+            // и x86_64-эмуляторы.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             externalNativeBuild {
                 cmake {
                     arguments += "-DANDROID_STL=c++_shared"
