@@ -211,7 +211,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             break;
         }
 
-        const llama_token id = llama_sampler_sample(sampler, session->ctx, -1);
+        llama_token id = llama_sampler_sample(sampler, session->ctx, -1);
         if (llama_vocab_is_eog(session->vocab, id)) {
             break;
         }
