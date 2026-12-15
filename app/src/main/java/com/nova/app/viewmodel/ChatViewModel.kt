@@ -55,6 +55,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _localModelPath = MutableStateFlow(settings.localModelPath)
     val localModelPath: StateFlow<String> = _localModelPath
 
+    private var bundledModelChecked = false
+
     val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -86,6 +88,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         GitHubUiState(connectedLogin = settings.githubLogin.takeIf { settings.hasGitHubToken })
     )
     val githubState: StateFlow<GitHubUiState> = _githubState
+
+    private suspend fun ensureBundledModel() {
+        if (bundledModelChecked || settings.localModelPath.isNotBlank()) return
+        withContext(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val target = File(app.filesDir, "models/nova-model.gguf")
+            if (!target.isFile || target.length() == 0L) {
+                runCatching {
+                    app.assets.open("nova-model.gguf").use { input ->
+                        target.parentFile?.mkdirs()
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+            }
+            if (target.isFile && target.length() > 0L) {
+                settings.localModelPath = target.absolutePath
+                _localModelPath.value = target.absolutePath
+            }
+            bundledModelChecked = true
+        }
+    }
 
     fun localModelDescription(): String {
         val path = settings.localModelPath
@@ -259,6 +282,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = null
             val sb = StringBuilder()
             _streaming.value = ""
+            ensureBundledModel()
             val localReply = withContext(Dispatchers.Default) {
                 generateLocally(history)
             }
@@ -288,7 +312,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
             localEnginePath = path
         }
-        return localEngine?.generate(history) ?: fallbackEngine.generate(history)
+        val engine = localEngine ?: return fallbackEngine.generate(history)
+        val result = engine.generate(history)
+        engine.lastFallbackReason?.let { reason ->
+            _error.value = "Локальная модель не запустилась: $reason"
+        }
+        return result
     }
 
     private fun closeLocalEngine() {

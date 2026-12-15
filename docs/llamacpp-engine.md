@@ -10,7 +10,7 @@
 | `app/src/main/java/com/nova/app/ai/LlamaCppEngine.kt` | реализация `AiEngine`, `external`-методы, handle как `Long`, безопасная загрузка `.so` |
 | `app/src/main/java/com/nova/app/ai/LlamaPrompt.kt` | сборка промпта: ChatML / Llama 2 / plain, обрезка истории по бюджету символов |
 | `app/src/main/cpp/llamacpp_jni.cpp` | JNI-мост: `nativeInit`, `nativeGenerate`, `nativeFree`, `nativeBuildInfoNative` |
-| `app/src/main/cpp/CMakeLists.txt` | подключение llama.cpp, если он есть; иначе stub-библиотека |
+| `app/src/main/cpp/CMakeLists.txt` | сборка llama.cpp из git submodule; иначе stub-библиотека |
 | `app/src/test/java/com/nova/app/ai/LlamaPromptTest.kt` | JVM-тесты сборки промпта (без NDK) |
 
 ## 2. Границы ответственности
@@ -54,14 +54,14 @@ private val localEngine: AiEngine = LlamaCppEngine(
 
 ## 4. Сборка
 
-Нативный слой включается явным флагом, по умолчанию выключен:
+Нативный слой включён по умолчанию:
 
 ```bash
 # 1. llama.cpp как сабмодуль (НЕ вендорится в репозиторий)
 git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
 
 # 2. сборка с NDK
-./gradlew assembleDebug -Pnova.enableNative=true
+./gradlew assembleDebug
 ```
 
 Без сабмодуля CMake соберёт **stub**: все четыре JNI-символа экспортируются,
@@ -93,11 +93,10 @@ git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.c
 - [x] Безопасная загрузка библиотеки, handle как `Long`, освобождение в `close()`.
 - [x] Сборка промпта + JVM-тесты.
 - [x] CMake + Gradle-флаг, stub-режим без NDK.
-- [ ] **Не собрано и не запущено на устройстве** — в среде подготовки ветки нет
-      Android SDK/NDK. Требуется прогон `assembleDebug -Pnova.enableNative=true`
-      и проверка на телефоне.
-- [ ] Выбор файла модели через SAF и сохранение пути в `SettingsRepository`.
-- [ ] `llama_kv_self_clear` перед каждым новым диалогом.
+- [x] CI собирает native llama.cpp и проверяет Android unit tests/lint.
+- [x] Встроенная Qwen2.5-0.5B GGUF-модель копируется из APK во внутреннее хранилище.
+- [x] Выбор файла модели через SAF и сохранение пути в `SettingsRepository`.
+- [x] KV-cache очищается перед каждым новым сообщением.
 - [ ] Потоковая выдача токенов: сейчас `generate()` возвращает строку целиком,
       потому что таков контракт `AiEngine`. Для стриминга понадобится
       `AiEngine.stream(messages, onDelta)` и правка `ChatViewModel`.

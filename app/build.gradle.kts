@@ -7,11 +7,9 @@ plugins {
 // Постоянный ключ подписи (для автообновления). В CI задаётся через env из Secrets.
 val ciKeystorePath = System.getenv("KEYSTORE_PATH")
 
-// Нативный слой (JNI, llama.cpp) включается явным флагом:
-//   ./gradlew assembleDebug -Pnova.enableNative=true
-// По умолчанию выключен: обычная сборка не требует NDK и подключённого llama.cpp,
-// а приложение работает на LocalAiEngine.
-val enableNative = (findProperty("nova.enableNative") as String?)?.toBoolean() ?: false
+// Реальный локальный AI-слой собирается по умолчанию. Для служебной stub-сборки
+// без NDK можно явно указать -Pnova.enableNative=false.
+val enableNative = (findProperty("nova.enableNative") as String?)?.toBoolean() ?: true
 
 // AGP 9 uses built-in Kotlin; configure its compiler at module level.
 kotlin {
@@ -29,8 +27,8 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.4.0"
+        versionCode = 19
+        versionName = "0.4.1"
         // Название приложения в системе берётся из этого же versionName:
         // «Nova 0.3.6» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"

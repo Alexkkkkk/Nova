@@ -169,8 +169,9 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
-    // TODO: очищать KV-cache перед новым диалогом (llama_kv_self_clear),
-    // иначе контекст копится между запросами и быстро переполняется.
+    // ChatViewModel передаёт всю историю целиком, поэтому старое состояние
+    // KV-cache нужно сбрасывать перед каждым новым сообщением.
+    llama_memory_clear(llama_get_memory(session->ctx), true);
     const bool add_special = true;
     const bool parse_special = true;
 

@@ -51,3 +51,4 @@ captures/
 *.ap_
 *.dex
 app/release/
+app/src/main/assets/nova-model.gguf

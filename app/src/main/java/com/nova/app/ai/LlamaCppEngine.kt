@@ -97,6 +97,10 @@ class LlamaCppEngine(
             } catch (t: Throwable) {
                 lastFallbackReason = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "Нативная генерация не удалась, откат к локальному слою", t)
+                if (handle != 0L) {
+                    runCatching { nativeFree(handle) }
+                    handle = 0L
+                }
                 fallback.generate(messages)
             }
         }

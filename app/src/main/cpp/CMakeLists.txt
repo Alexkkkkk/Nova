@@ -5,10 +5,8 @@ project(nova_llamacpp LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# llama.cpp НЕ вендорится в репозиторий. Ожидаемый путь — сабмодуль:
-#   git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
-# Если каталог отсутствует, собирается stub-библиотека: JNI-символы на месте,
-# но nativeInit сразу бросает исключение, и Kotlin откатывается на LocalAiEngine.
+# llama.cpp подключается как сабмодуль и собирается в APK; если каталог отсутствует,
+# сохраняется безопасный stub для диагностики.
 set(NOVA_LLAMACPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp")
 
 find_library(NOVA_LOG_LIBRARY log)
@@ -21,10 +19,14 @@ if(EXISTS "${NOVA_LLAMACPP_DIR}/CMakeLists.txt")
     message(STATUS "Nova: подключаю llama.cpp из ${NOVA_LLAMACPP_DIR}")
 
     # Отключаем лишнее, чтобы не собирать тесты, сервер и примеры на телефоне.
+    set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
     set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+    set(LLAMA_NATIVE OFF CACHE BOOL "" FORCE)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 
     add_subdirectory(${NOVA_LLAMACPP_DIR} ${CMAKE_CURRENT_BINARY_DIR}/llama.cpp EXCLUDE_FROM_ALL)
