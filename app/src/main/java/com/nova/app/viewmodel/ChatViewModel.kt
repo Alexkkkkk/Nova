@@ -313,11 +313,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             localEnginePath = path
         }
         val engine = localEngine ?: return fallbackEngine.generate(history)
-        val result = engine.generate(history)
+        val enrichedHistory = enrichExplicitGitHubLink(history)
+        val result = engine.generate(enrichedHistory)
         engine.lastFallbackReason?.let { reason ->
             _error.value = "Локальная модель не запустилась: $reason"
         }
         return result
+    }
+
+    /** Получает контекст только по явно вставленной пользователем публичной GitHub-ссылке. */
+    private fun enrichExplicitGitHubLink(history: List<Pair<String, String>>): List<Pair<String, String>> {
+        val lastUserIndex = history.indexOfLast { it.first == "user" }
+        if (lastUserIndex < 0) return history
+        val userText = history[lastUserIndex].second
+        val url = GITHUB_URL.find(userText)?.value ?: return history
+        val context = runCatching { githubClient.publicRepositoryContext(url) }.getOrNull()
+            ?: return history
+        val enriched = history.toMutableList()
+        enriched[lastUserIndex] = "user" to (userText +
+            "\n\n[Контекст, автоматически полученный по указанной публичной ссылке; " +
+            "проанализируй его и ответь на вопрос пользователя]\n" + context +
+            "\n[Конец контекста]")
+        return enriched
     }
 
     private fun closeLocalEngine() {
@@ -329,5 +346,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         closeLocalEngine()
         super.onCleared()
+    }
+
+    private companion object {
+        val GITHUB_URL = Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^\\s]*)?")
     }
 }

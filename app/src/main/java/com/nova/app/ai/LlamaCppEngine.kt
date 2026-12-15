@@ -22,12 +22,12 @@ import java.io.File
  */
 class LlamaCppEngine(
     private val modelPath: String?,
-    private val systemPrompt: String? = null,
+    private val systemPrompt: String? = NovaSystemPrompt.TEXT,
     private val template: ChatTemplate = ChatTemplate.CHATML,
     private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
     private val contextTokens: Int = 2_048,
-    private val maxTokens: Int = 256,
-    private val temperature: Float = 0.8f,
+    private val maxTokens: Int = 384,
+    private val temperature: Float = 0.65f,
     private val topK: Int = 40,
     private val topP: Float = 0.95f,
     private val fallback: AiEngine = LocalAiEngine(),

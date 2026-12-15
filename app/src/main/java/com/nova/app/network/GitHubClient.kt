@@ -7,6 +7,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
@@ -25,6 +26,27 @@ class GitHubClient {
         val commitSha: String,
         val fileUrl: String?
     )
+
+    /** Загружает только публичные данные GitHub по явной ссылке пользователя. */
+    fun publicRepositoryContext(url: String): String? {
+        val repository = parsePublicRepository(url) ?: return null
+        val (owner, name) = repository
+        val prefix = "/repos/${encodePathSegment(owner)}/${encodePathSegment(name)}"
+        val repoJson = executePublic(prefix)
+        val readme = runCatching {
+            executePublic("$prefix/readme").optString("content")
+                .replace("\\n", "")
+                .takeIf { it.isNotBlank() }
+                ?.let { Base64.decode(it, Base64.DEFAULT).toString(StandardCharsets.UTF_8) }
+        }.getOrNull().orEmpty()
+        return buildString {
+            append("Репозиторий: ").append(repoJson.optString("full_name", "$owner/$name")).append('\n')
+            append("Описание: ").append(repoJson.optString("description", "нет")).append('\n')
+            append("Язык: ").append(repoJson.optString("language", "не указан")).append('\n')
+            append("Звёзды: ").append(repoJson.optInt("stargazers_count", 0)).append('\n')
+            if (readme.isNotBlank()) append("README:\n").append(readme.take(MAX_PUBLIC_CONTEXT_CHARS))
+        }.take(MAX_PUBLIC_CONTEXT_CHARS)
+    }
 
     fun verifyToken(token: String): GitHubUser {
         val json = execute(apiRequest("GET", "/user", token = token))
@@ -127,6 +149,31 @@ class GitHubClient {
         }
     }
 
+    private fun executePublic(path: String): JSONObject {
+        val request = Request.Builder()
+            .url("https://api.github.com$path")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "Nova-Android")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw apiError(response.code, body)
+            return JSONObject(body)
+        }
+    }
+
+    private fun parsePublicRepository(url: String): Pair<String, String>? = runCatching {
+        val uri = URI(url.trim())
+        if (uri.scheme != "https" || uri.host.lowercase() != "github.com") return null
+        val parts = uri.path.trim('/').split('/').filter { it.isNotBlank() }
+        if (parts.size < 2) return null
+        val owner = parts[0]
+        val name = parts[1].removeSuffix(".git")
+        if (owner.isBlank() || name.isBlank()) null else owner to name
+    }.getOrNull()
+
     private fun apiError(status: Int, body: String): IOException {
         val message = runCatching { JSONObject(body).optString("message") }
             .getOrNull()
@@ -150,5 +197,6 @@ class GitHubClient {
 
     companion object {
         private const val MAX_FILE_BYTES = 1024 * 1024
+        private const val MAX_PUBLIC_CONTEXT_CHARS = 5_000
     }
 }

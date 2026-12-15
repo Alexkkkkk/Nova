@@ -33,6 +33,12 @@ class LlamaPromptTest {
     }
 
     @Test
+    fun novaSystemPromptDefinesLocalHelpfulBehavior() {
+        assertTrue(NovaSystemPrompt.TEXT.contains("локальный автономный помощник"))
+        assertTrue(NovaSystemPrompt.TEXT.contains("Не выдумывай факты"))
+    }
+
+    @Test
     fun blankSystemPromptIsOmitted() {
         val prompt = LlamaPrompt.render(messages = dialog, systemPrompt = "   ")
         assertFalse(prompt.contains("<|im_start|>system"))
