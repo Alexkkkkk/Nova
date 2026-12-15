@@ -67,11 +67,11 @@ android {
             }
         }
         debug {
-            // Один и тот же ключ для debug- и release-сборок,
-            // чтобы обновления всегда ставились поверх установленных
-            if (ciKeystorePath != null) {
-                signingConfig = signingConfigs.getByName("ci")
-            }
+            // P0-2: debug-сборки подписываются стандартным отладочным ключом
+            // (~/.android/debug.keystore), чтобы release-ключ существовал только
+            // в CI Secrets и не был скомпрометирован вместе с debug-окружением.
+            // Обновление release-APK поверх старого ставится release-ключом;
+            // смешивать debug- и release-подписи больше не нужно.
         }
     }
     compileOptions {

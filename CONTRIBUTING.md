@@ -3,7 +3,8 @@
 ## Требования
 
 - JDK 17
-- Android SDK Platform 37 (`compileSdk = 37`; `targetSdk = 35`)
+- Android SDK Platform 37 (`compileSdk = 37`; `targetSdk = 35`); при ручной установке —
+  `sdkmanager "platforms;android-37.1"` (compileSdkMinor = 1)
 - Gradle берётся из wrapper — ставить отдельно не нужно
 
 ## Локальная сборка
@@ -68,8 +69,9 @@ Android JVM unit tests, блокирующий lint и debug APK. Все обя�
 `0.3.0-beta.1` / `v0.3.0-beta.1`. Теги с `-` публикуются как GitHub prerelease;
 теги без суффикса — как стабильный релиз.
 
-APK всех версий подписывается одним и тем же ключом — иначе автообновление внутри приложения
-не установится («Приложение не установлено»).
+Release-APK подписывается CI-ключом из Secrets; debug-сборки — стандартным отладочным ключом
+Android (`~/.android/debug.keystore`). Обновление релиза поверх установленной версии возможно
+между release-сборками (общий release-ключ); поверх debug-сборки релиз не встанет — это ожидаемо.
 
 ## Сообщения об ошибках
 
