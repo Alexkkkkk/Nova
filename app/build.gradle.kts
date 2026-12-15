@@ -29,8 +29,8 @@ android {
         applicationId = "com.nova.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.3.8"
+        versionCode = 17
+        versionName = "0.3.9"
         // Название приложения в системе берётся из этого же versionName:
         // «Nova 0.3.6» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"
