@@ -192,10 +192,18 @@ class NovaLanguageModel(nn.Module):
     @torch.no_grad()
     def generate(self, tokens: Tensor, max_new_tokens: int, temperature: float = 0.8, top_k: int = 40) -> Tensor:
         self.eval()
-        past = None
+        tokens = tokens[:, -self.config.block_size :]
+        past: Optional[list[tuple[Tensor, Tensor]]] = None
         for _ in range(max_new_tokens):
-            current = tokens[:, -1:] if past is not None else tokens[:, -self.config.block_size :]
-            logits, _, past = self(current, past_key_values=past)
+            if past is None:
+                logits, _, past = self(tokens)
+            elif past[0][0].size(-2) + 1 > self.config.block_size:
+                # KV-cache заполнил контекстное окно: пересчитываем последние
+                # block_size токенов без кэша вместо выхода за пределы
+                # таблицы поворотов RoPE (раньше это приводило к падению).
+                logits, _, past = self(tokens[:, -self.config.block_size :])
+            else:
+                logits, _, past = self(tokens[:, -1:], past_key_values=past)
             logits = logits[:, -1, :] / max(temperature, 1e-5)
             if top_k > 0:
                 values, _ = torch.topk(logits, min(top_k, logits.size(-1)))

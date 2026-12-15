@@ -63,6 +63,12 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--eval-batches", type=int, default=10)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--resume", type=Path, default=None,
+                        help="checkpoint to resume from (weights + optimizer + step)")
+    # Размеры модели — чтобы можно было запустить быстрый smoke-тест на CPU.
+    parser.add_argument("--n-layer", type=int, default=6)
+    parser.add_argument("--n-head", type=int, default=6)
+    parser.add_argument("--n-embd", type=int, default=384)
     args = parser.parse_args()
 
     random.seed(args.seed)
@@ -76,14 +82,26 @@ def main() -> None:
     if len(train_tokens) <= args.block_size or len(val_tokens) <= args.block_size:
         raise ValueError("corpus is too small; provide more text or use a smaller --block-size")
 
-    config = ModelConfig(block_size=args.block_size)
+    config = ModelConfig(
+        block_size=args.block_size,
+        n_layer=args.n_layer,
+        n_head=args.n_head,
+        n_embd=args.n_embd,
+    )
     model = NovaLanguageModel(config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.steps)
+    start_step = 0
+    if args.resume is not None:
+        checkpoint = torch.load(args.resume, map_location=device, weights_only=False)
+        model.load_state_dict(checkpoint["model"])
+        optimizer.load_state_dict(checkpoint["optimizer"])
+        start_step = int(checkpoint.get("step", 0))
+        print(f"resumed from {args.resume} at step={start_step}")
     parameters = sum(parameter.numel() for parameter in model.parameters())
     print(f"device={device} parameters={parameters:,} train_tokens={len(train_tokens):,}")
 
-    for step in range(1, args.steps + 1):
+    for step in range(start_step + 1, args.steps + 1):
         x, y = batch(train_tokens, args.batch_size, args.block_size, device)
         _, loss, _ = model(x, y)
         optimizer.zero_grad(set_to_none=True)

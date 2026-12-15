@@ -1,5 +1,7 @@
 package com.nova.app.ai
 
+import java.util.regex.Pattern
+
 /**
  * Контракт AI-слоя Nova. Реализации не обязаны знать о UI, сети или хранилище.
  */
@@ -16,6 +18,16 @@ interface AiEngine {
  * реализацию, не меняя ChatViewModel и интерфейс приложения.
  */
 class LocalAiEngine : AiEngine {
+    // UNICODE_CHARACTER_CLASS обязателен: без него \b в Java-регулярках
+    // не считает кириллицу словесным символом, и \bпривет\b не совпадает никогда.
+    // В Kotlin RegexOption этого флага нет, поэтому собираем Pattern напрямую.
+    private val greetingRegex: Regex = Pattern
+        .compile(
+            ".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*",
+            Pattern.UNICODE_CHARACTER_CLASS
+        )
+        .toRegex()
+
     override fun generate(messages: List<Pair<String, String>>): String {
         val prompt = messages.lastOrNull { it.first == "user" }
             ?.second
@@ -25,13 +37,23 @@ class LocalAiEngine : AiEngine {
 
         val normalized = prompt.lowercase()
         return when {
-            normalized.matches(Regex(".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*")) ->
+            // ВАЖНО: без UNICODE_CHARACTER_CLASS \b в Java-регулярках не считает
+            // кириллицу словесным символом, поэтому \bпривет\b никогда не совпадает.
+            // В Kotlin RegexOption этого флага нет — собираем Pattern напрямую.
+            normalized.matches(greetingRegex) ->
                 "Привет! Я Nova и работаю в автономном режиме прямо на устройстве. Чем помочь?"
 
             normalized.contains("кто ты") || normalized.contains("что ты умеешь") ||
                 normalized.contains("что умеешь") || normalized.contains("что можешь") ->
                 "Я локальный AI-слой Nova. Я могу работать без интернета и внешних API-ключей, " +
                     "помогать структурировать мысли, объяснять темы и составлять планы."
+
+            normalized.contains("самообслуж") -> serviceResponse()
+
+            normalized.contains("самообуч") || normalized.contains("само обуч") ||
+                normalized.contains("обучи") || normalized.contains("обучить") ||
+                normalized.contains("обучение") || normalized.contains("тренировк") ->
+                selfLearningResponse(prompt)
 
             normalized.contains("план") || normalized.contains("шаг") || normalized.contains("сделать") ->
                 planResponse(prompt)
@@ -50,6 +72,27 @@ class LocalAiEngine : AiEngine {
             else -> genericResponse(prompt)
         }
     }
+
+    private fun serviceResponse(): String =
+        "Режима «самообслуживания» у меня нет: я автономный офлайн-слой Nova. " +
+            "Вот что я умею прямо сейчас:\n\n" +
+            "1. Объяснять тему: напишите «объясни …» или «что такое …».\n" +
+            "2. Составлять план: напишите «составь план …».\n" +
+            "3. Предлагать идеи: напишите «идея: …».\n" +
+            "4. Рассказать, как обучить собственную модель: напишите «обучи свой AI-слой»."
+
+    private fun selfLearningResponse(prompt: String): String =
+        "Обучение Nova выполняется офлайн, на компьютере, а не в чате — внутри приложения " +
+            "веса модели не меняются. План действий:\n\n" +
+            "1. Подготовьте корпус текста в файле data.txt (UTF-8, только текст, на который у вас есть права).\n" +
+            "2. Учебная модель: python -m training.train --data data.txt --steps 1000 --out checkpoints/nova.pt\n" +
+            "   (продолжить обучение: добавить --resume checkpoints/nova.pt; осмысленное обучение требует GPU).\n" +
+            "3. Для настоящего чата в приложении дообучите Qwen2.5-0.5B: " +
+            "python -m training.finetune_qwen --data data.txt --out qwen-nova-lora,\n" +
+            "   затем сконвертируйте чекпоинт в GGUF через llama.cpp (convert_hf_to_gguf.py + llama-quantize).\n" +
+            "4. В приложении: Настройки → Собственный AI-слой → Импортировать GGUF-модель.\n\n" +
+            "Сейчас я отвечаю встроенным офлайн-движком (шаблоны, а не нейросеть), " +
+            "поэтому запрос «$prompt» не запускает обучение автоматически."
 
     private fun planResponse(prompt: String): String =
         "Разложим задачу по шагам:\n\n" +
@@ -71,3 +114,4 @@ class LocalAiEngine : AiEngine {
             "Чтобы получить более полезный результат, укажите цель, ограничения и " +
             "формат ответа (например: список шагов, сравнение или готовый текст)."
 }
+
