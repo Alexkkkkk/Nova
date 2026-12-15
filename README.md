@@ -38,7 +38,7 @@ A lightweight Android chat client for any OpenAI-compatible LLM API.
 | --- | --- |
 | Язык / UI | Kotlin 2.5.0 (встроенный Kotlin в AGP), Jetpack Compose, Material 3 |
 | Сборка | Gradle wrapper 9.9.4, AGP 9.5.3, JDK 17, `compileSdk 37`, `minSdk 26`, `targetSdk 35` |
-| Сеть | OkHttp 5.5.1, ручной SSE-разбор потока |
+| Сеть | OkHttp 5.5.1, SSE-разбор покрыт unit-тестами (`ChatProtocolTest`) + fallback без стриминга |
 | GitHub | GitHub REST API, fine-grained token в EncryptedSharedPreferences |
 | Хранение | Room 2.8.5 (KSP), DataStore Preferences, EncryptedSharedPreferences |
 | Разметка | Markwon 4.6 |
