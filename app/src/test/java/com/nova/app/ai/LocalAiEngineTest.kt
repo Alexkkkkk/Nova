@@ -17,7 +17,7 @@ class LocalAiEngineTest {
 
     @Test
     fun cyrillicGreetingMatches() {
-        // Регрессия: \b без UNICODE_CHARACTER_CLASS никогда не совпадал с кириллицей.
+        // Unicode-граничные проверки должны работать без неподдерживаемых флагов Android.
         assertTrue(ask("Привет").contains("Nova"))
         assertTrue(ask("здравствуй").contains("автономном"))
     }
@@ -45,6 +45,12 @@ class LocalAiEngineTest {
     @Test
     fun latinGreetingStillMatches() {
         assertTrue(ask("hello").contains("Nova"))
+    }
+
+    @Test
+    fun phraseGreetingMatchesAndGreetingSubstringDoesNot() {
+        assertTrue(ask("Добрый день!").contains("Nova"))
+        assertFalse(ask("приветствие").contains("автономном режиме прямо"))
     }
 
     @Test

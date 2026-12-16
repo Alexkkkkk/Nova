@@ -1,7 +1,5 @@
 package com.nova.app.ai
 
-import java.util.regex.Pattern
-
 /**
  * Контракт AI-слоя Nova. Реализации не обязаны знать о UI, сети или хранилище.
  */
@@ -18,15 +16,23 @@ interface AiEngine {
  * реализацию, не меняя ChatViewModel и интерфейс приложения.
  */
 class LocalAiEngine : AiEngine {
-    // UNICODE_CHARACTER_CLASS обязателен: без него \b в Java-регулярках
-    // не считает кириллицу словесным символом, и \bпривет\b не совпадает никогда.
-    // В Kotlin RegexOption этого флага нет, поэтому собираем Pattern напрямую.
-    private val greetingRegex: Regex = Pattern
-        .compile(
-            ".*\\b(привет|здравствуй|добрый день|hello|hi)\\b.*",
-            Pattern.UNICODE_CHARACTER_CLASS
-        )
-        .toRegex()
+    // Границы слов определяем средствами Kotlin Char, чтобы избежать
+    // несовместимых regex-флагов и падения при создании ChatViewModel.
+    private fun containsGreeting(text: String): Boolean {
+        for (phrase in GREETINGS) {
+            var start = text.indexOf(phrase)
+            while (start >= 0) {
+                val end = start + phrase.length
+                val leftBoundary = start == 0 || !text[start - 1].isWordCharacter()
+                val rightBoundary = end == text.length || !text[end].isWordCharacter()
+                if (leftBoundary && rightBoundary) return true
+                start = text.indexOf(phrase, start + 1)
+            }
+        }
+        return false
+    }
+
+    private fun Char.isWordCharacter(): Boolean = isLetterOrDigit() || this == '_'
 
     override fun generate(messages: List<Pair<String, String>>): String {
         val prompt = messages.lastOrNull { it.first == "user" }
@@ -37,10 +43,7 @@ class LocalAiEngine : AiEngine {
 
         val normalized = prompt.lowercase()
         return when {
-            // ВАЖНО: без UNICODE_CHARACTER_CLASS \b в Java-регулярках не считает
-            // кириллицу словесным символом, поэтому \bпривет\b никогда не совпадает.
-            // В Kotlin RegexOption этого флага нет — собираем Pattern напрямую.
-            normalized.matches(greetingRegex) ->
+            containsGreeting(normalized) ->
                 "Привет! Я Nova и работаю в автономном режиме прямо на устройстве. Чем помочь?"
 
             normalized.contains("кто ты") || normalized.contains("что ты умеешь") ||
@@ -71,6 +74,10 @@ class LocalAiEngine : AiEngine {
 
             else -> genericResponse(prompt)
         }
+    }
+
+    private companion object {
+        val GREETINGS = listOf("привет", "здравствуй", "добрый день", "hello", "hi")
     }
 
     private fun serviceResponse(): String =
@@ -114,4 +121,3 @@ class LocalAiEngine : AiEngine {
             "Чтобы получить более полезный результат, укажите цель, ограничения и " +
             "формат ответа (например: список шагов, сравнение или готовый текст)."
 }
-
