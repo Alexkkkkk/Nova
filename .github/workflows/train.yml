@@ -1,0 +1,108 @@
+name: Train (Nova model, live sync)
+
+# Запуск только вручную: коммиты метрик в ветку `live` не должны дёргать ту же сборку.
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Сколько шагов обучения"
+        required: false
+        default: "300"
+      block_size:
+        description: "Длина контекста (block size)"
+        required: false
+        default: "128"
+      sync_interval:
+        description: "Период быстрого канала, секунды"
+        required: false
+        default: "5"
+      github_interval:
+        description: "Период коммита метрик в ветку live, секунды"
+        required: false
+        default: "60"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: train-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  train:
+    name: Train + live metrics
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: training/requirements.txt
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu -r training/requirements.txt
+
+      - name: Build corpus from the repository docs
+        run: python scripts/build_corpus.py --out data.txt
+
+      - name: Train with live sync every 5 s
+        env:
+          # Встроенный токен раннера: содержимое репозитория, без личного PAT.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+          STEPS: ${{ inputs.steps }}
+          BLOCK_SIZE: ${{ inputs.block_size }}
+          SYNC_INTERVAL: ${{ inputs.sync_interval }}
+          GITHUB_INTERVAL: ${{ inputs.github_interval }}
+        run: |
+          python scripts/train_with_sync.py \
+            --data data.txt \
+            --out checkpoints/nova.pt \
+            --run-id "gh-${RUN_NUMBER}" \
+            --branch live \
+            --steps "${STEPS}" \
+            --block-size "${BLOCK_SIZE}" \
+            --eval-every 25 \
+            --sync-interval "${SYNC_INTERVAL}" \
+            --github-interval "${GITHUB_INTERVAL}" \
+            --n-layer 4 --n-head 4 --n-embd 192
+
+      - name: Upload checkpoint and live metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-training-${{ github.run_number }}
+          path: |
+            checkpoints/
+            runs/
+            data.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Nova · обучение завершено"
+            echo ""
+            echo "| файл | содержимое |"
+            echo "|---|---|"
+            echo "| \`runs/gh-${RUN_NUMBER}/live.json\` | живое состояние на ветке \`live\` |"
+            echo "| \`runs/gh-${RUN_NUMBER}/metrics.jsonl\` | точки loss/val/ppl |"
+            echo "| \`checkpoints/nova.pt\` | веса + optimizer + step |"
+            echo ""
+            if [ -f "runs/gh-${RUN_NUMBER}/live.json" ]; then
+              echo "<details><summary>live.json</summary>"
+              echo ""
+              echo '```json'
+              cat "runs/gh-${RUN_NUMBER}/live.json"
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

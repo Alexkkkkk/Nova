@@ -52,3 +52,9 @@ captures/
 *.dex
 app/release/
 app/src/main/assets/nova-model.gguf
+
+# training artifacts
+runs/
+checkpoints/
+data.txt
+models/
