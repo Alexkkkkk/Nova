@@ -96,6 +96,7 @@ fun NovaApp(
     vm: ChatViewModel,
     onCheckForUpdates: () -> Unit,
     onPickLocalModel: () -> Unit,
+    onOpenModelCatalog: () -> Unit,
     versionName: String
 ) {
     val conversations by vm.conversations.collectAsState()
@@ -426,6 +427,7 @@ fun NovaApp(
             vm = vm,
             onDismiss = { showSettings = false },
             onPickLocalModel = onPickLocalModel,
+            onOpenModelCatalog = onOpenModelCatalog,
             onOpenGitHub = {
                 showSettings = false
                 showGitHub = true
@@ -492,6 +494,7 @@ fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
     onPickLocalModel: () -> Unit,
+    onOpenModelCatalog: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit,
     versionName: String
@@ -562,6 +565,12 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                FilledTonalButton(
+                    onClick = onOpenModelCatalog,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Открыть каталог моделей")
+                }
                 FilledTonalButton(
                     onClick = onPickLocalModel,
                     modifier = Modifier.fillMaxWidth()

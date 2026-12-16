@@ -7,6 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
 import com.nova.app.ai.LlamaCppEngine
 import com.nova.app.ai.LocalAiEngine
+import com.nova.app.ai.LocalAiState
+import com.nova.app.ai.LocalModelRuntime
+import com.nova.app.ai.ModelSpec
+import com.nova.app.ai.RuntimeSnapshot
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
@@ -48,12 +52,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
+    private val localRuntime = LocalModelRuntime(app)
     private var localEngine: LlamaCppEngine? = null
     private var localEnginePath: String? = null
     private val themeRepository = ThemeRepository.get(app)
 
     private val _localModelPath = MutableStateFlow(settings.localModelPath)
     val localModelPath: StateFlow<String> = _localModelPath
+
+    val localAiState: StateFlow<LocalAiState> = localRuntime.state
+    val runtimeSnapshot: StateFlow<RuntimeSnapshot> = localRuntime.snapshot
 
     private var bundledModelChecked = false
 
@@ -133,6 +141,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     } ?: error("Не удалось открыть выбранный файл")
                 }
                 closeLocalEngine()
+                localRuntime.close()
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
                 _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
@@ -144,9 +153,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearLocalModel() {
         closeLocalEngine()
+        localRuntime.close()
         settings.localModelPath = ""
         _localModelPath.value = ""
         _error.value = "Локальная GGUF-модель отключена. Работает встроенный автономный слой."
+    }
+
+    fun startLocalModel(spec: ModelSpec) {
+        viewModelScope.launch {
+            runCatching {
+                localRuntime.initialize(spec)
+                settings.localModelPath = File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
+                _localModelPath.value = settings.localModelPath
+            }.onFailure { error ->
+                _error.value = error.message ?: "Не удалось загрузить модель"
+            }
+        }
     }
 
     fun connectGitHub(token: String) {
@@ -305,6 +327,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun generateLocally(history: List<Pair<String, String>>): String {
+        if (localRuntime.currentModel() != null) {
+            val enrichedHistory = enrichExplicitGitHubLink(history)
+            return runCatching { localRuntime.generateSync(enrichedHistory) }.getOrElse { error ->
+                _error.value = error.message ?: "Ошибка локального inference"
+                fallbackEngine.generate(history)
+            }
+        }
         val path = settings.localModelPath
         if (path.isBlank() || !File(path).isFile) return fallbackEngine.generate(history)
         if (localEngine == null || localEnginePath != path) {
@@ -345,6 +374,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         closeLocalEngine()
+        localRuntime.close()
         super.onCleared()
     }
 

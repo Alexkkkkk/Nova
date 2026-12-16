@@ -38,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nova.app.ui.NovaApp
+import com.nova.app.ui.LocalModelDialog
 import com.nova.app.ui.theme.NovaTheme
 import com.nova.app.update.AutoUpdater
 import com.nova.app.viewmodel.ChatViewModel
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
             var lastHandledInstallSession by rememberSaveable { mutableStateOf(-1) }
             var downloadJob by remember { mutableStateOf<Job?>(null) }
             var downloadControl by remember { mutableStateOf<AutoUpdater.DownloadControl?>(null) }
+            var modelCatalogVisible by remember { mutableStateOf(false) }
 
             val permissionSettingsLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
@@ -268,8 +270,20 @@ class MainActivity : ComponentActivity() {
                     onPickLocalModel = {
                         localModelLauncher.launch(arrayOf("application/octet-stream", "application/*", "*/*"))
                     },
+                    onOpenModelCatalog = { modelCatalogVisible = true },
                     versionName = currentVersion
                 )
+
+                if (modelCatalogVisible) {
+                    LocalModelDialog(
+                        vm = vm,
+                        onDismiss = { modelCatalogVisible = false },
+                        onImport = {
+                            modelCatalogVisible = false
+                            localModelLauncher.launch(arrayOf("application/octet-stream", "application/*", "*/*"))
+                        }
+                    )
+                }
 
                 if (updateDialogVisible) {
                     val info = updateInfo
