@@ -4,10 +4,11 @@ import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import java.io.Closeable
+import java.io.File
 
 /**
- * Фасад над двумя рантаймами: Llamatik (GGUF) и LiteRT-LM (.litertlm).
- * Ровно одна модель активна в момент времени — обе держат нативные аллокации.
+ * Фасад над двумя рантаймами: LiteRT-LM (.litertlm) и Llamatik (.gguf).
+ * Ровно одна модель активна: оба рантайма держат нативные аллокации.
  */
 class UnifiedEngine(
     private val context: Context,
@@ -20,22 +21,47 @@ class UnifiedEngine(
 
     val current: ModelSpec? get() = active
 
+    /** Что реально крутится: "LiteRT-LM (GPU)", "LiteRT-LM (CPU)", "Llamatik", null. */
+    val backendName: String?
+        get() = when {
+            litert != null -> if (litert!!.usingGpu) "LiteRT-LM (GPU)" else "LiteRT-LM (CPU)"
+            llamatik != null -> "Llamatik"
+            else -> null
+        }
+
+    /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
-        closeActive()
         val file = ModelManager(context).modelFile(spec)
+        if (!file.isFile) return false
+        return loadFile(file.absolutePath, spec, useGpu)
+    }
+
+    /** Загружает модель по абсолютному пути (в том числе импортированный GGUF). */
+    suspend fun loadFile(path: String, spec: ModelSpec, useGpu: Boolean = true): Boolean {
+        closeActive()
+        val file = File(path)
         if (!file.isFile) return false
 
         return when (spec.engineType) {
             EngineType.LLAMATIK -> {
                 val thermal = ThermalScheduler(context).current()
+                val repack = MemoryGuard.decide(
+                    context = context,
+                    modelSizeBytes = file.length(),
+                    kvBytes = spec.kvBytes(minOf(spec.contextLength, thermal.contextTokens)),
+                    quantIsRepackEligible = MemoryGuard.isRepackEligible(spec.quantName)
+                )
                 val engine = LlamatikEngine()
                 val ok = engine.load(
-                    modelPath = file.absolutePath,
+                    modelPath = path,
                     params = LoadParams(
                         contextLength = minOf(spec.contextLength, thermal.contextTokens),
                         threads = thermal.threads,
                         batchSize = thermal.batchSize,
-                        maxTokens = thermal.maxTokens
+                        maxTokens = thermal.maxTokens,
+                        // repack удваивает mmap-образ — при нехватке памяти отключаем.
+                        useMmap = true,
+                        enableMtp = repack.allowRepack
                     )
                 )
                 if (ok) { llamatik = engine; active = spec } else engine.close()
@@ -43,7 +69,7 @@ class UnifiedEngine(
             }
             EngineType.LITERT -> {
                 val engine = LiteRtEngine(systemPrompt)
-                val ok = engine.load(file.absolutePath, useGpu = useGpu)
+                val ok = engine.load(path, useGpu = useGpu)
                 if (ok) { litert = engine; active = spec } else engine.close()
                 ok
             }
@@ -57,6 +83,25 @@ class UnifiedEngine(
                 .stream(system = systemPrompt, context = contextBlock, user = userPrompt)
             EngineType.LITERT -> (litert ?: error("LiteRT-LM не инициализирован")).stream(userPrompt)
         }
+    }
+
+    val isReady: Boolean get() = active != null
+
+    /**
+     * Стриминг по истории диалога.
+     *  - LiteRT-LM ведёт контекст сам (Conversation), поэтому передаём только реплику;
+     *  - Llamatik stateless, поэтому предыдущие реплики уходят в contextBlock.
+     */
+    fun streamChat(history: List<Pair<String, String>>): Flow<String> {
+        val last = history.lastOrNull { it.first == "user" }?.second?.trim().orEmpty()
+        if (last.isEmpty()) return flow { }
+        val litertEngine = litert
+        if (litertEngine != null) return litertEngine.stream(last)
+        val llamatikEngine = llamatik ?: return flow { error("Движок не инициализирован") }
+        val context = history.dropLast(1)
+            .filter { it.second.isNotBlank() }
+            .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
+        return llamatikEngine.stream(system = systemPrompt, context = context, user = last)
     }
 
     fun embed(text: String): FloatArray? = llamatik?.embed(text)

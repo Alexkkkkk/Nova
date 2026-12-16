@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Nova"
 include(":app")
+include(":ai-local")

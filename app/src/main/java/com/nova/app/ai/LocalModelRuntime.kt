@@ -1,7 +1,10 @@
 package com.nova.app.ai
 
 import android.content.Context
+import com.nova.app.ai.local.EngineType
+import com.nova.app.ai.local.UnifiedEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.io.File
 
 sealed class LocalAiState {
     data object Idle : LocalAiState()
@@ -22,36 +26,59 @@ data class RuntimeSnapshot(
     val model: ModelSpec? = null,
     val memory: MemoryDecision? = null,
     val inference: InferenceParams? = null,
-    val native: Boolean = false
+    /** Нативный рантайм реально поднялся (Llamatik или LiteRT-LM). */
+    val native: Boolean = false,
+    /** "LiteRT-LM (GPU)" / "LiteRT-LM (CPU)" / "Llamatik" / null. */
+    val backend: String? = null
 )
 
+/**
+ * Локальный AI-слой приложения.
+ *
+ * Рантаймы живут в модуле :ai-local:
+ *  - LiteRT-LM (.litertlm) — GPU/NPU, если модель есть и бэкенд поднялся;
+ *  - Llamatik (.gguf)      — llama.cpp с MTP и KV-сессиями;
+ *  - LocalAiEngine         — детерминированный fallback без модели (в ChatViewModel).
+ *
+ * Загрузка моделей остаётся здесь: у app-версии ModelManager есть докачка по Range
+ * и проверка свободного места, которых нет у простого загрузчика из :ai-local.
+ */
 class LocalModelRuntime(private val context: Context) : Closeable {
     private val manager = ModelManager(context)
+    private val engine = UnifiedEngine(context, systemPrompt = NovaSystemPrompt.TEXT)
     private val _state = MutableStateFlow<LocalAiState>(LocalAiState.Idle)
     val state: StateFlow<LocalAiState> = _state.asStateFlow()
     private val _snapshot = MutableStateFlow(RuntimeSnapshot())
     val snapshot: StateFlow<RuntimeSnapshot> = _snapshot.asStateFlow()
-    private var engine: LlamaCppEngine? = null
     private var current: ModelSpec? = null
+
+    /** Готов ли хоть один нативный рантайм. */
+    fun isReady(): Boolean = engine.isReady
 
     suspend fun initialize(spec: ModelSpec) = withContext(Dispatchers.IO) {
         try {
             _state.value = LocalAiState.Downloading(0f)
             val file = if (manager.isDownloaded(spec)) manager.modelFile(spec)
             else manager.download(spec) { _state.value = LocalAiState.Downloading(it) }
+
             val thermal = ThermalScheduler(context).current()
             val memory = MemoryGuard.decide(context, spec, thermal.contextTokens)
-            if (!memory.allow) error(memory.reason)
             _state.value = LocalAiState.Initializing
-            engine?.close()
-            engine = LlamaCppEngine(
-                modelPath = file.absolutePath,
-                threads = thermal.threads,
-                contextTokens = thermal.contextTokens,
-                maxTokens = thermal.maxTokens
-            )
+            // Для LiteRT-LM бюджет считается по фактическому размеру файла: KV-кэш
+            // и веса уже упакованы внутри .litertlm.
+            if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
+
+            val ok = engine.loadFile(file.absolutePath, spec.toLocalSpec(), useGpu = true)
+            if (!ok) error("Рантайм не запустился: проверьте ABI и свободную память")
+
             current = spec
-            _snapshot.value = RuntimeSnapshot(spec, memory, thermal, engine?.nativeAvailable == true)
+            _snapshot.value = RuntimeSnapshot(
+                model = spec,
+                memory = memory,
+                inference = thermal,
+                native = true,
+                backend = engine.backendName
+            )
             _state.value = LocalAiState.Ready(spec)
         } catch (t: Throwable) {
             _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
@@ -59,19 +86,19 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         }
     }
 
-    fun generate(messages: List<Pair<String, String>>) = flow {
-        val active = engine ?: error("Локальная модель не инициализирована")
-        emit(active.generate(messages))
-    }.flowOn(Dispatchers.Default)
+    /** Стриминг ответа по истории диалога. */
+    fun generate(messages: List<Pair<String, String>>): Flow<String> =
+        if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
+        else engine.streamChat(messages).flowOn(Dispatchers.Default)
 
     fun generateSync(messages: List<Pair<String, String>>): String =
-        (engine ?: error("Локальная модель не инициализирована")).generate(messages)
+        if (!engine.isReady) error("Локальная модель не инициализирована")
+        else engine.streamChat(messages).blockingCollect()
 
     fun currentModel(): ModelSpec? = current
 
     override fun close() {
-        engine?.close()
-        engine = null
+        engine.close()
         current = null
         _snapshot.value = RuntimeSnapshot()
         _state.value = LocalAiState.Idle

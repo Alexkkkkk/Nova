@@ -1,5 +1,7 @@
 package com.nova.app.ai
 
+import com.nova.app.ai.local.EngineType
+
 data class ModelSpec(
     val id: String,
     val displayName: String,
@@ -12,12 +14,31 @@ data class ModelSpec(
     val kvHeads: Int,
     val headDim: Int,
     val quantName: String = "q4_K_M",
-    val kvElementBytes: Int = 2
+    val kvElementBytes: Int = 2,
+    /** Какой рантайм исполняет модель: Llamatik (GGUF) или LiteRT-LM (.litertlm). */
+    val engine: EngineType = EngineType.LLAMATIK
 ) {
     val kvBytesPerToken: Long
         get() = layers.toLong() * kvHeads * headDim * 2L * kvElementBytes
 
     fun kvBytes(contextTokens: Int): Long = kvBytesPerToken * contextTokens.coerceAtLeast(1)
+
+    /** Представление для модуля :ai-local. */
+    fun toLocalSpec(): com.nova.app.ai.local.ModelSpec = com.nova.app.ai.local.ModelSpec(
+        id = id,
+        displayName = displayName,
+        fileName = fileName,
+        downloadUrl = downloadUrl,
+        sizeBytes = sizeBytes,
+        contextLength = contextLength,
+        minRamMb = minRamMb,
+        engineType = engine,
+        quantName = quantName,
+        layers = layers,
+        kvHeads = kvHeads,
+        headDim = headDim,
+        kvElementBytes = kvElementBytes
+    )
 }
 
 object ModelCatalog {
@@ -33,11 +54,16 @@ object ModelCatalog {
         ModelSpec("qwen25-3b-q4km", "Qwen2.5 3B Q4_K_M",
             "qwen2.5-3b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            2_105_000_000L, 32_768, 3072, 36, 2, 128),
+            2_104_932_768L, 32_768, 3072, 36, 2, 128),
         ModelSpec("qwen3-4b-q4km", "Qwen3 4B Q4_K_M",
             "qwen3-4b-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-            2_497_000_000L, 32_768, 4096, 36, 8, 128)
+            2_497_280_256L, 32_768, 4096, 36, 8, 128),
+        // LiteRT-LM: .litertlm исполняется на GPU/NPU через litertlm-android.
+        ModelSpec("gemma4-e2b-litert", "Gemma 4 E2B (LiteRT-LM, GPU/NPU)",
+            "gemma-4-E2B-it.litertlm",
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+            2_481_831_936L, 4096, 4096, 24, 2, 64, "litert", engine = EngineType.LITERT)
     )
 
     fun byId(id: String?): ModelSpec? = models.firstOrNull { it.id == id }

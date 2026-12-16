@@ -22,7 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -125,7 +128,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         } else if (!File(path).isFile) {
             "Локальная модель не найдена: $path"
         } else {
-            "Локальная GGUF-модель: ${File(path).name}"
+            "Локальная модель: ${File(path).name} · ${localRuntime.snapshot.value.backend ?: "рантайм не поднят"}"
         }
     }
 
@@ -305,11 +308,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val sb = StringBuilder()
             _streaming.value = ""
             ensureBundledModel()
-            val localReply = withContext(Dispatchers.Default) {
-                generateLocally(history)
+            // Стримим токены в UI, пока модель их выдаёт: первый чанк появляется
+            // заметно раньше полного ответа, что критично на 8 ГБ устройстве.
+            streamLocally(history).collect { chunk ->
+                sb.append(chunk)
+                _streaming.value = sb.toString()
             }
-            sb.append(localReply)
-            _streaming.value = sb.toString()
+            if (sb.isEmpty()) {
+                // Ни один рантайм не поднялся — детерминированный fallback без модели.
+                sb.append(fallbackEngine.generate(history))
+                _streaming.value = sb.toString()
+            }
             if (sb.isNotEmpty()) {
                 dao.insertMessage(
                     MessageEntity(
@@ -326,14 +335,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun generateLocally(history: List<Pair<String, String>>): String {
-        if (localRuntime.currentModel() != null) {
-            val enrichedHistory = enrichExplicitGitHubLink(history)
-            return runCatching { localRuntime.generateSync(enrichedHistory) }.getOrElse { error ->
-                _error.value = error.message ?: "Ошибка локального inference"
-                fallbackEngine.generate(history)
-            }
+    /**
+     * Цепочка рантаймов, от самого производительного к самому надёжному:
+     *   1. :ai-local  — LiteRT-LM (.litertlm, GPU/NPU), если такой модели загружен;
+     *   2. :ai-local  — Llamatik (llama.cpp, GGUF, MTP, KV-сессии);
+     *   3. LlamaCppEngine — собственный JNI-движок (совместимость со старыми сборками);
+     *   4. LocalAiEngine  — детерминированные правила, работает всегда и без модели.
+     * Выбор 1/2 делает UnifiedEngine внутри :ai-local по engineType модели;
+     * здесь решается только «есть ли вообще нативный рантайм».
+     */
+    private suspend fun streamLocally(history: List<Pair<String, String>>): Flow<String> {
+        val enriched = enrichExplicitGitHubLink(history)
+        if (localRuntime.isReady()) {
+            return localRuntime.generate(enriched)
+                .catch { error ->
+                    _error.value = error.message ?: "Ошибка локального inference"
+                    emit(jniOrFallback(history))
+                }
         }
+        return flow { emit(jniOrFallback(history)) }
+    }
+
+    /** Синхронный путь (тесты, не-стриминговые вызовы). */
+    private fun generateLocally(history: List<Pair<String, String>>): String =
+        jniOrFallback(enrichExplicitGitHubLink(history))
+
+    private fun jniOrFallback(history: List<Pair<String, String>>): String {
         val path = settings.localModelPath
         if (path.isBlank() || !File(path).isFile) return fallbackEngine.generate(history)
         if (localEngine == null || localEnginePath != path) {
@@ -342,8 +369,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             localEnginePath = path
         }
         val engine = localEngine ?: return fallbackEngine.generate(history)
-        val enrichedHistory = enrichExplicitGitHubLink(history)
-        val result = engine.generate(enrichedHistory)
+        val result = engine.generate(history)
         engine.lastFallbackReason?.let { reason ->
             _error.value = "Локальная модель не запустилась: $reason"
         }

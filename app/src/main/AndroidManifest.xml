@@ -29,6 +29,11 @@
             </intent-filter>
         </activity>
 
+        <!-- GPU-бэкенд LiteRT-LM на части устройств требует системный OpenCL;
+             required=false, чтобы приложение ставилось и без него. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <receiver
             android:name=".update.PackageInstallStatusReceiver"
             android:exported="false" />
