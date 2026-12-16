@@ -27,6 +27,24 @@ class GitHubClient {
         val fileUrl: String?
     )
 
+    /** Creates a GitHub Issue containing an already-redacted diagnostic report. */
+    fun createIssue(
+        token: String,
+        owner: String,
+        repository: String,
+        title: String,
+        body: String
+    ) {
+        require(owner.isNotBlank() && repository.isNotBlank()) { "Укажите корректный репозиторий" }
+        require(title.isNotBlank()) { "Укажите заголовок Issue" }
+        require(body.isNotBlank()) { "Отчёт об ошибке пуст" }
+        val path = "/repos/${encodePathSegment(owner)}/${encodePathSegment(repository)}/issues"
+        val payload = JSONObject()
+            .put("title", title.take(200))
+            .put("body", body.take(MAX_ISSUE_BODY_CHARS))
+        execute(apiRequest("POST", path, token = token, body = payload.toString()))
+    }
+
     /** Загружает только публичные данные GitHub по явной ссылке пользователя. */
     fun publicRepositoryContext(url: String): String? {
         val repository = parsePublicRepository(url) ?: return null
@@ -180,7 +198,7 @@ class GitHubClient {
             ?.takeIf { it.isNotBlank() }
         val explanation = when (status) {
             401 -> "Токен недействителен или истёк"
-            403 -> "GitHub запретил действие. Проверьте Contents: Read and write и доступ токена к репозиторию"
+            403 -> "GitHub запретил действие. Проверьте права токена на Issues: Read and write и доступ к репозиторию"
             404 -> "Репозиторий или файл не найден либо токен не имеет к нему доступа"
             409 -> "Файл изменился параллельно. Обновите данные и повторите отправку"
             422 -> "GitHub отклонил файл, ветку или сообщение коммита"
@@ -198,5 +216,6 @@ class GitHubClient {
     companion object {
         private const val MAX_FILE_BYTES = 1024 * 1024
         private const val MAX_PUBLIC_CONTEXT_CHARS = 5_000
+        private const val MAX_ISSUE_BODY_CHARS = 20_000
     }
 }

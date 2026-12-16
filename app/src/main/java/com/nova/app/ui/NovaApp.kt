@@ -637,9 +637,10 @@ fun GitHubPublishDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("GitHub · публикация кода", style = MaterialTheme.typography.titleLarge)
+                Text("GitHub · код и crash-отчёты", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Nova отправляет файл напрямую в GitHub API. Токен не передаётся модели или стороннему серверу.",
+                    "Nova отправляет файл и обезличенный crash-отчёт напрямую в GitHub API. " +
+                        "Токен не передаётся модели или стороннему серверу; содержимое чатов не отправляется.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -650,7 +651,9 @@ fun GitHubPublishDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
                         onValueChange = { token = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("GitHub fine-grained token") },
-                        supportingText = { Text("Разрешение токена: Contents · Read and write для выбранного репозитория") },
+                        supportingText = {
+                            Text("Разрешения токена: Contents · Read and write и Issues · Read and write")
+                        },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true
