@@ -13,6 +13,10 @@
 | `app/src/main/cpp/CMakeLists.txt` | сборка llama.cpp из git submodule; иначе stub-библиотека |
 | `app/src/test/java/com/nova/app/ai/LlamaPromptTest.kt` | JVM-тесты сборки промпта (без NDK) |
 
+Сабмодуль `app/src/main/cpp/llama.cpp` закреплён на `b10354`
+(`d2f83055d6e3`), где upstream исправил игнорирование CPU affinity mask на Android
+(PR #26838). `taskset` остаётся запасным путём для старых или нестандартных прошивок.
+
 ## 2. Границы ответственности
 
 `ChatViewModel` зависит от интерфейса, а не от реализации:
@@ -105,7 +109,16 @@ git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.c
 - [ ] Бюджет памяти: `n_ctx` 2048 на 8 ГБ устройства; проверять через
       `python -m training.mobile_profile`.
 
-## 7. Проверка бюджета памяти перед запуском
+## 7. MNN-AECS и альтернативные backend’ы
+
+MNN-AECS не является drop-in заменой для текущего JNI-движка: исследование описывает
+модифицированные thread/memory pools MNN, отдельный интерфейс переключения ядер и
+внешний этап профилирования. Поэтому его нельзя включить заменой одной зависимости
+без отдельного MNN backend, конвертации моделей и device benchmark. Текущий P0
+закрыт обновлением llama.cpp и thermal/memory планированием; MNN-AECS оставлен как
+отдельный P1-прототип.
+
+## 8. Проверка бюджета памяти перед запуском
 
 ```bash
 python -m training.mobile_profile \

@@ -22,10 +22,10 @@ data class ModelSpec(
 
 object ModelCatalog {
     val models: List<ModelSpec> = listOf(
-        ModelSpec("qwen25-05b-q4km", "Qwen2.5 0.5B Q4_K_M (рекомендуется)",
-            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            491_400_032L, 32_768, 1536, 24, 2, 64),
+        ModelSpec("qwen25-05b-q4km-imatrix", "Qwen2.5 0.5B Q4_K_M imatrix (рекомендуется)",
+            "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+            397_808_192L, 32_768, 1536, 24, 2, 64),
         ModelSpec("qwen25-05b-q40", "Qwen2.5 0.5B Q4_0 (компактная)",
             "qwen2.5-0.5b-instruct-q4_0.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf",
