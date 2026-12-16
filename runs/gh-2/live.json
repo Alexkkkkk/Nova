@@ -1,0 +1,93 @@
+{
+  "run_id": "gh-2",
+  "status": "finished",
+  "step": 300,
+  "total_steps": 300,
+  "loss": 2.0813,
+  "val_loss": 2.1906,
+  "perplexity": 8.94,
+  "lr": 0.0,
+  "tokens": 307200,
+  "device": "cpu",
+  "note": "1,821,120 params · corpus 89,878 tokens",
+  "started_at": "2026-12-16T18:13:08+00:00",
+  "updated_at": "2026-12-16T18:13:42+00:00",
+  "git_synced_at": null,
+  "git_error": "",
+  "history": [
+    {
+      "t": "2026-12-16T18:13:08+00:00",
+      "step": 0,
+      "loss": null,
+      "val_loss": null,
+      "perplexity": null,
+      "lr": null
+    },
+    {
+      "t": "2026-12-16T18:13:13+00:00",
+      "step": 43,
+      "loss": 3.3591,
+      "val_loss": 3.6173,
+      "perplexity": 37.24,
+      "lr": 0.00028505
+    },
+    {
+      "t": "2026-12-16T18:13:18+00:00",
+      "step": 88,
+      "loss": 2.4411,
+      "val_loss": 2.4123,
+      "perplexity": 11.16,
+      "lr": 0.00024069
+    },
+    {
+      "t": "2026-12-16T18:13:23+00:00",
+      "step": 132,
+      "loss": 2.6689,
+      "val_loss": 2.2743,
+      "perplexity": 9.72,
+      "lr": 0.00017811
+    },
+    {
+      "t": "2026-12-16T18:13:28+00:00",
+      "step": 175,
+      "loss": 2.4219,
+      "val_loss": 2.1431,
+      "perplexity": 8.53,
+      "lr": 0.00011118
+    },
+    {
+      "t": "2026-12-16T18:13:33+00:00",
+      "step": 221,
+      "loss": 2.334,
+      "val_loss": 2.0996,
+      "perplexity": 8.16,
+      "lr": 4.847e-05
+    },
+    {
+      "t": "2026-12-16T18:13:38+00:00",
+      "step": 266,
+      "loss": 2.2898,
+      "val_loss": 2.1005,
+      "perplexity": 8.17,
+      "lr": 9.41e-06
+    },
+    {
+      "t": "2026-12-16T18:13:42+00:00",
+      "step": 300,
+      "loss": 2.0813,
+      "val_loss": 2.1906,
+      "perplexity": 8.94,
+      "lr": 0.0
+    }
+  ],
+  "progress": 1.0,
+  "elapsed_sec": 33.9,
+  "tokens_per_sec": 9067.9,
+  "eta_sec": null,
+  "github_enabled": true,
+  "github_interval": 45.0,
+  "fast_interval": 5.0,
+  "repo": "Alexkkkkk/Nova",
+  "branch": "live",
+  "source": "nova-live-sync"
+}
