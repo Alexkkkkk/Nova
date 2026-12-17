@@ -8,12 +8,11 @@ not an Android or llama.cpp runtime adapter.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Iterator, Mapping, Sequence
 
 import torch
 from torch import Tensor, nn
-import torch.nn.functional as F
 
 
 class LayerImportanceRouter(nn.Module):
@@ -170,10 +169,7 @@ def dynamic_lora_patches(
                     x = inputs[0]
                     if x.ndim == 2:
                         x = x.unsqueeze(1)
-                        squeeze_sequence = True
-                    elif x.ndim == 3:
-                        squeeze_sequence = False
-                    else:
+                    elif x.ndim != 3:
                         raise ValueError("LoRA target input must have shape (B, S, D) or (B, D)")
                     if x.shape[0] != batch_size:
                         raise ValueError("Patch batch size does not match model input batch size")

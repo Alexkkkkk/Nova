@@ -21,10 +21,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any
 
 DEFAULT_REPO = "Alexkkkkk/Nova"
 DEFAULT_BRANCH = "main"
@@ -62,7 +62,7 @@ foot.textContent='git: '+(d.git_synced_at||'—')+' / '+d.github_interval+' с �
 setInterval(t,2000);t();</script></body></html>"""
 
 
-def load_token(explicit: Optional[str] = None) -> Optional[str]:
+def load_token(explicit: str | None = None) -> str | None:
     if explicit:
         return explicit.strip()
     for name in TOKEN_ENVS:
@@ -80,7 +80,7 @@ def load_token(explicit: Optional[str] = None) -> Optional[str]:
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def __init__(self, *a: Any, sync: "LiveSync", **kw: Any) -> None:
+    def __init__(self, *a: Any, sync: LiveSync, **kw: Any) -> None:
         self.sync = sync
         super().__init__(*a, **kw)
 
@@ -96,7 +96,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
         if path in ("/api/live", "/live.json"):
             body = json.dumps(self.sync.snapshot(), ensure_ascii=False).encode()
@@ -116,13 +116,13 @@ class LiveSync:
     FIELDS = ("status", "step", "total_steps", "loss", "val_loss", "perplexity", "lr",
               "tokens", "device", "note")
 
-    def __init__(self, run_id: Optional[str] = None, repo: str = DEFAULT_REPO,
+    def __init__(self, run_id: str | None = None, repo: str = DEFAULT_REPO,
                  branch: str = DEFAULT_BRANCH, interval: float = 5.0,
                  github_interval: float = 300.0, http_port: int = 8000,
                  host: str = "0.0.0.0", out_dir: str | Path = ".", history: int = 300,
-                 token: Optional[str] = None, github: bool = True,
+                 token: str | None = None, github: bool = True,
                  verbose: bool = True) -> None:
-        self.run_id = run_id or datetime.now(timezone.utc).strftime("run-%Y%m%d-%H%M%S")
+        self.run_id = run_id or datetime.now(UTC).strftime("run-%Y%m%d-%H%M%S")
         self.repo, self.branch = repo, branch
         self.interval = max(1.0, float(interval))
         self.github_interval = max(30.0, float(github_interval))
@@ -131,16 +131,16 @@ class LiveSync:
         self._token = load_token(token) if github else None
         self._github = bool(github and self._token)
         self._lock, self._stop = threading.RLock(), threading.Event()
-        self._threads: List[threading.Thread] = []
-        self._history: Deque[Dict[str, Any]] = deque(maxlen=max(2, history))
-        self._server: Optional[ThreadingHTTPServer] = None
-        self._shas: Dict[str, str] = {}
+        self._threads: list[threading.Thread] = []
+        self._history: deque[dict[str, Any]] = deque(maxlen=max(2, history))
+        self._server: ThreadingHTTPServer | None = None
+        self._shas: dict[str, str] = {}
         self._last_step = -1
-        self._quota: Optional[int] = None
+        self._quota: int | None = None
         self._git_error = ""
         self.live_path = self.out_dir / "runs" / self.run_id / "live.json"
         self.metrics_path = self.out_dir / "runs" / self.run_id / "metrics.jsonl"
-        self._s: Dict[str, Any] = {
+        self._s: dict[str, Any] = {
             "run_id": self.run_id, "status": "starting", "step": 0, "total_steps": 0,
             "loss": None, "val_loss": None, "perplexity": None, "lr": None, "tokens": 0,
             "device": "", "note": "", "started_at": time.time(), "updated_at": time.time(),
@@ -162,10 +162,10 @@ class LiveSync:
                 self._s["status"] = "training"
 
     @staticmethod
-    def _iso(ts: Optional[float]) -> Optional[str]:
-        return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds") if ts else None
+    def _iso(ts: float | None) -> str | None:
+        return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds") if ts else None
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self) -> dict[str, Any]:
         with self._lock:
             data = dict(self._s)
             data["history"] = list(self._history)[-120:]
@@ -186,7 +186,7 @@ class LiveSync:
         return data
 
     # быстрый канал -------------------------------------------------------
-    def flush(self) -> Dict[str, Any]:
+    def flush(self) -> dict[str, Any]:
         data = self.snapshot()
         self.live_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.live_path.with_name("live.json.tmp")
@@ -211,7 +211,7 @@ class LiveSync:
                 self._say(f"fast error: {type(exc).__name__}: {exc}")
 
     # медленный канал -----------------------------------------------------
-    def _headers(self) -> Dict[str, str]:
+    def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
@@ -226,7 +226,7 @@ class LiveSync:
         except Exception:
             pass
 
-    def _sha(self, url: str) -> Optional[str]:
+    def _sha(self, url: str) -> str | None:
         req = urllib.request.Request(f"{url}?ref={urllib.parse.quote(self.branch)}",
                                      headers=self._headers())
         try:
@@ -244,7 +244,7 @@ class LiveSync:
     def _put(self, path: str, text: str, message: str) -> bool:
         url = f"https://api.github.com/repos/{self.repo}/contents/{path}"
         sha = self._shas.get(path) or self._sha(url)
-        payload: Dict[str, Any] = {"message": message, "branch": self.branch,
+        payload: dict[str, Any] = {"message": message, "branch": self.branch,
                                    "content": base64.b64encode(text.encode()).decode()}
         if sha:
             payload["sha"] = sha
@@ -294,7 +294,7 @@ class LiveSync:
                 self._say(f"git error: {type(exc).__name__}: {exc}")
 
     # сервис --------------------------------------------------------------
-    def start(self) -> "LiveSync":
+    def start(self) -> LiveSync:
         self.flush()
         self._say(f"run {self.run_id} · fast={self.interval:g}s · github={self.github_interval:g}s")
         if self._github:
@@ -339,8 +339,8 @@ class LiveSync:
             self.push()
         self._say("closed")
 
-    def __enter__(self) -> "LiveSync":
+    def __enter__(self) -> LiveSync:
         return self.start()
 
-    def __exit__(self, *_: Any) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()

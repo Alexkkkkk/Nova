@@ -14,7 +14,12 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForCausalLM
 
-from .core import LayerImportanceRouter, PatchHypernetwork, dynamic_lora_patches, freeze_model
+from .core import (
+    LayerImportanceRouter,
+    PatchHypernetwork,
+    dynamic_lora_patches,
+    freeze_model,
+)
 from .objectives import distillation_kl
 from .v2 import PatchHypernetworkV2
 

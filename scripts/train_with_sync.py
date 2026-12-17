@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from training.live_sync import LiveSync  # noqa: E402
-from training.nova_lm import ByteTokenizer, ModelConfig, NovaLanguageModel  # noqa: E402
-from training.train import batch, evaluate, load_tokens  # noqa: E402
+from training.live_sync import LiveSync
+from training.nova_lm import ByteTokenizer, ModelConfig, NovaLanguageModel
+from training.train import batch, evaluate, load_tokens
 
 
 def parse_args() -> argparse.Namespace:

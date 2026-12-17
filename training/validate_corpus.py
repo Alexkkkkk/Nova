@@ -143,7 +143,7 @@ def split_train_val(
         raise ValueError("val_ratio must be between 0 and 1")
     shuffled = list(examples)
     random.Random(seed).shuffle(shuffled)
-    val_size = max(1, int(round(len(shuffled) * val_ratio)))
+    val_size = max(1, round(len(shuffled) * val_ratio))
     val_size = min(val_size, len(shuffled) - 1) if len(shuffled) > 1 else 0
     return shuffled[val_size:], shuffled[:val_size]
 

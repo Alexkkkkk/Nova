@@ -6,7 +6,7 @@ import pytest
 # torch на уровне модуля); без него тест пропускается, а не ломает collection.
 torch = pytest.importorskip("torch", reason="training package requires PyTorch")
 
-from training.nova_lm import ByteTokenizer  # noqa: E402
+from training.nova_lm import ByteTokenizer
 
 
 def test_byte_tokenizer_smoke():
