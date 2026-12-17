@@ -62,6 +62,27 @@ def test_manifest_records_rights_count_and_split(tmp_path):
     assert val, "validation split must not be empty"
 
 
+def test_committed_manifest_matches_current_sources(tmp_path):
+    """The provenance manifest must be regenerated when documentation changes."""
+    generated_out = tmp_path / "corpus.jsonl"
+    generated_manifest = tmp_path / "manifest.json"
+    assert builder.main(
+        ["--out", str(generated_out), "--manifest", str(generated_manifest)]
+    ) == 0
+
+    committed = json.loads(
+        (builder.ROOT / "docs/sft-corpus-manifest.json").read_text(encoding="utf-8")
+    )
+    generated = json.loads(generated_manifest.read_text(encoding="utf-8"))
+    assert committed["dialogues"] == generated["dialogues"]
+    assert committed["sources"] == generated["sources"]
+    assert committed["license"] == generated["license"]
+    assert committed["rights"] == generated["rights"]
+    assert committed["format"] == generated["format"]
+    assert committed["roles"] == generated["roles"]
+    assert committed["split"] == generated["split"]
+
+
 def test_split_sections_skips_headings_inside_code_fences():
     text = "# Top\n\nintro paragraph\n\n```bash\n# not a heading\n```\n\n## Sub\n\n" + "x" * 200
     sections = builder.split_sections(text)
