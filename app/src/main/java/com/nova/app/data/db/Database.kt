@@ -52,6 +52,15 @@ data class MessageEntity(
     val feedback: Int = 0
 )
 
+@Entity(tableName = "memory")
+data class MemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fact: String,
+    val source: String = "user",
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
 @Dao
 interface ChatDao {
 
@@ -63,6 +72,9 @@ interface ChatDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
     suspend fun getMessages(conversationId: Long): List<MessageEntity>
+
+    @Query("SELECT * FROM messages ORDER BY conversationId ASC, createdAt ASC")
+    suspend fun getAllMessages(): List<MessageEntity>
 
     @Insert
     suspend fun insertConversation(conversation: ConversationEntity): Long
@@ -79,13 +91,25 @@ interface ChatDao {
     @Query("UPDATE messages SET feedback = :feedback WHERE id = :messageId")
     suspend fun setMessageFeedback(messageId: Long, feedback: Int)
 
+    @Query("SELECT * FROM memory ORDER BY updatedAt DESC")
+    fun observeMemory(): Flow<List<MemoryEntity>>
+
+    @Insert
+    suspend fun insertMemory(memory: MemoryEntity): Long
+
+    @Query("DELETE FROM memory WHERE id = :memoryId")
+    suspend fun deleteMemory(memoryId: Long)
+
+    @Query("DELETE FROM memory")
+    suspend fun clearMemory()
+
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)
 }
 
 @Database(
-    entities = [ConversationEntity::class, MessageEntity::class],
-    version = 3,
+    entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -112,6 +136,20 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 -> v4: explicit, user-controlled local memory. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS memory (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "fact TEXT NOT NULL, " +
+                        "source TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: NovaDatabase? = null
 
@@ -122,7 +160,7 @@ abstract class NovaDatabase : RoomDatabase() {
                     NovaDatabase::class.java,
                     "nova.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

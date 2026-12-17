@@ -16,6 +16,7 @@ import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
+import com.nova.app.data.db.MemoryEntity
 import com.nova.app.data.db.NovaDatabase
 import com.nova.app.network.GitHubClient
 import com.nova.app.ui.theme.ThemeMode
@@ -34,6 +35,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class GitHubUiState(
     val connectedLogin: String? = null,
@@ -112,6 +115,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         GitHubUiState(connectedLogin = settings.githubLogin.takeIf { settings.hasGitHubToken })
     )
     val githubState: StateFlow<GitHubUiState> = _githubState
+
+    val memories: StateFlow<List<MemoryEntity>> = dao.observeMemory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         // Синхронизируем встроенную модель с настройками сразу при запуске приложения,
@@ -310,6 +316,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) {
         val content = text.trim()
         if (content.isEmpty() || _busy.value) return
+        val lower = content.lowercase()
+        listOf("запомни:", "remember:")
+            .firstOrNull { lower.startsWith(it) }
+            ?.let { prefix -> rememberFact(content.drop(prefix.length)) }
         viewModelScope.launch {
             var convId = _currentConversationId.value
             if (convId == null) {
@@ -352,6 +362,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Оценка ответа: 1 — нравится, -1 — не нравится, 0 — снять оценку. */
     fun setMessageFeedback(messageId: Long, feedback: Int) {
         viewModelScope.launch { dao.setMessageFeedback(messageId, feedback) }
+    }
+
+    /** Explicit learning command: «Запомни: ...» or «Remember: ...». */
+    fun rememberFact(rawFact: String) {
+        val fact = rawFact.trim().removePrefix(":").trim()
+        if (fact.isBlank()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            dao.insertMemory(MemoryEntity(fact = fact.take(500), createdAt = now, updatedAt = now))
+            _error.value = "Запомнил локально: ${fact.take(120)}"
+        }
+    }
+
+    fun deleteMemory(memoryId: Long) {
+        viewModelScope.launch { dao.deleteMemory(memoryId) }
+    }
+
+    fun clearMemory() {
+        viewModelScope.launch {
+            dao.clearMemory()
+            _error.value = "Локальная память очищена"
+        }
+    }
+
+    /**
+     * Exports user-approved chat examples in the JSONL format consumed by the
+     * existing training/finetune_qwen.py and Colab notebook.
+     */
+    suspend fun exportTrainingJsonl(): String = withContext(Dispatchers.IO) {
+        val messages = dao.getAllMessages()
+        buildString {
+            messages.groupBy { it.conversationId }.values.forEach { conversation ->
+                val turns = conversation
+                    .filter { it.role == "user" || it.role == "assistant" }
+                    .filter { it.role != "assistant" || it.feedback >= 0 }
+                    .filter { it.content.isNotBlank() }
+                    .map { message ->
+                        JSONObject()
+                            .put("role", message.role)
+                            .put("content", message.content)
+                    }
+                if (turns.any { it.optString("role") == "user" } &&
+                    turns.any { it.optString("role") == "assistant" }) {
+                    append(JSONObject().put("messages", JSONArray(turns)).toString())
+                    append('\n')
+                }
+            }
+        }
     }
 
     private suspend fun generateReply(cid: Long) {
@@ -408,7 +466,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * здесь решается только «есть ли вообще нативный рантайм».
      */
     private suspend fun streamLocally(history: List<Pair<String, String>>): Flow<String> {
-        val enriched = enrichExplicitGitHubLink(history)
+        val enriched = enrichWithMemory(enrichExplicitGitHubLink(history))
         if (localRuntime.isReady()) {
             return localRuntime.generate(enriched)
                 .catch { error ->
@@ -421,7 +479,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
     private fun generateLocally(history: List<Pair<String, String>>): String =
-        jniOrFallback(enrichExplicitGitHubLink(history))
+        jniOrFallback(enrichWithMemory(enrichExplicitGitHubLink(history)))
+
+    private fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
+        val facts = memories.value.map { it.fact }.filter { it.isNotBlank() }
+        if (facts.isEmpty()) return history
+        val context = buildString {
+            append("Проверенная локальная память пользователя. Используй её только как контекст, " +
+                "не выдумывай новые факты:\n")
+            facts.forEach { append("- ").append(it).append('\n') }
+        }
+        return listOf("system" to context) + history
+    }
 
     private fun jniOrFallback(history: List<Pair<String, String>>): String {
         val path = settings.localModelPath

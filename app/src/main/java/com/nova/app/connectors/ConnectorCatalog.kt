@@ -66,7 +66,7 @@ object ConnectorCatalog {
             title = "Google Colab",
             description = "Открывает официальный Google Colab в браузере. Вход выполняется Google, " +
                 "а пароль и токен не хранятся в Nova.",
-            externalUrl = "https://colab.research.google.com/"
+            externalUrl = "https://colab.research.google.com/github/Alexkkkkk/Nova/blob/main/training/Nova_Qwen2_5_LoRA_Colab.ipynb"
         ),
         ConnectorSpec(
             id = "meta_ads",

@@ -500,7 +500,13 @@ fun NovaApp(
                 showConnectors = false
                 runCatching {
                     context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://colab.research.google.com/"))
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(
+                                "https://colab.research.google.com/github/Alexkkkkk/Nova/blob/main/" +
+                                    "training/Nova_Qwen2_5_LoRA_Colab.ipynb"
+                            )
+                        )
                     )
                 }
             }
@@ -768,6 +774,10 @@ fun SettingsDialog(
     val currentTheme by vm.themeMode.collectAsState()
     val localModelPath by vm.localModelPath.collectAsState()
     val githubState by vm.githubState.collectAsState()
+    val memories by vm.memories.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmClearMemory by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -849,6 +859,47 @@ fun SettingsDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Отключить локальную модель") }
                 }
+                Text(
+                    "Самообучение",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Память хранится только на устройстве. Напишите в чате «Запомни: ...», " +
+                        "чтобы добавить подтверждённый факт.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("Сохранено фактов: ${memories.size}", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = { confirmClearMemory = true },
+                        enabled = memories.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Очистить память") }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val jsonl = vm.exportTrainingJsonl()
+                                if (jsonl.isBlank()) {
+                                    Toast.makeText(context, "Нет сообщений для обучения", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    shareText(context, jsonl)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Экспорт в Colab") }
+                }
+                Text(
+                    "Экспорт создаёт JSONL из истории чатов. Перед отправкой в Colab проверьте, " +
+                        "что в нём нет личных данных.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 FilledTonalButton(
                     onClick = onOpenGitHub,
                     modifier = Modifier.fillMaxWidth()
@@ -872,6 +923,22 @@ fun SettingsDialog(
             TextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
+    if (confirmClearMemory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearMemory = false },
+            title = { Text("Очистить локальную память?") },
+            text = { Text("Nova забудет все сохранённые факты на этом устройстве.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearMemory()
+                    confirmClearMemory = false
+                }) { Text("Очистить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearMemory = false }) { Text("Отмена") }
+            }
+        )
+    }
 }
 
 @Composable
