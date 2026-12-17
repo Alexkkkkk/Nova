@@ -1,12 +1,15 @@
 name: "Pull Request Labeler"
 
-# Раньше здесь был actions/labeler@v7 + .github/labeler.yml, и воркфлоу падал
-# на старте (startup_failure, 0 jobs) на каждом PR — то есть метки не ставились
-# никогда. Теперь метки раздаёт actions/github-script@v9 через REST API, а
-# правила лежат прямо в этом файле (файл .github/labeler.yml больше не нужен).
+# История: воркфлоу висел на `pull_request_target`, и КАЖДЫЙ прогон падал
+# на старте — `startup_failure`, 0 джобов (у воркфлоу 0 успешных прогонов
+# за всю историю). Замена actions/labeler@v7 на actions/github-script@v9 с
+# тем же триггером не помогла: проблема не в экшене, а в самом триггере.
+# Поэтому триггер переведён на `pull_request` (как у CI и auto-merge,
+# которые в этом репозитории работают), а метки ставит github-script через
+# REST API — правила лежат прямо здесь, .github/labeler.yml не нужен.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -22,6 +25,12 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
+            // PR из форка получает read-only GITHUB_TOKEN — метки ставить нельзя.
+            if (context.payload.pull_request.head.repo.full_name !== context.payload.repository.full_name) {
+              core.notice('labeler: PR from a fork — token is read-only, skipping');
+              return;
+            }
+
             const rules = {
               android: ['app/src/**/*.kt', 'app/src/**/*.java'],
               ui: ['app/src/**/ui/**', 'app/src/**/theme/**'],

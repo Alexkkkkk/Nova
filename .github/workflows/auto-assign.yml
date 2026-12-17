@@ -1,12 +1,12 @@
 name: "Auto-assign PR author"
 
-# Раньше здесь стоял kentaro-m/auto-assign-action@v2.0.2 + .github/auto_assign.yml
-# (numberOfAssignees: 0), и воркфлоу падал на старте (startup_failure, 0 jobs) на
-# каждом PR — автор ни разу не был назначен. Теперь назначение идёт напрямую
-# через REST API из actions/github-script@v9, конфиг-файл не нужен.
+# История: триггер `pull_request_target` + kentaro-m/auto-assign-action@v2.0.2
+# падали на старте (startup_failure, 0 джобов) на каждом PR — автор ни разу не
+# был назначен. Триггер переведён на `pull_request`, назначение делает
+# actions/github-script@v9; .github/auto_assign.yml больше не нужен.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened]
 
 permissions:
@@ -21,6 +21,12 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
+            // Для PR из форка GITHUB_TOKEN только на чтение — назначить нельзя.
+            if (context.payload.pull_request.head.repo.full_name !== context.payload.repository.full_name) {
+              core.notice('auto-assign: PR from a fork — read-only token, skipping');
+              return;
+            }
+
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
             const author = pr.user.login;
