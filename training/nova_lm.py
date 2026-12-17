@@ -5,12 +5,12 @@ or require a network connection. PyTorch is the only runtime dependency.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional, Sequence
 
 import torch
-from torch import Tensor, nn
 import torch.nn.functional as F
+from torch import Tensor, nn
 
 
 class ByteTokenizer:
@@ -94,7 +94,7 @@ class CausalSelfAttention(nn.Module):
     def forward(
         self,
         x: Tensor,
-        past: Optional[tuple[Tensor, Tensor]] = None,
+        past: tuple[Tensor, Tensor] | None = None,
     ) -> tuple[Tensor, tuple[Tensor, Tensor]]:
         batch, length, channels = x.shape
         q, k, v = self.qkv(x).split(channels, dim=-1)
@@ -143,16 +143,16 @@ class TransformerBlock(nn.Module):
         self.norm2 = RMSNorm(config.n_embd)
         self.ffn = SwiGLU(config.n_embd)
 
-    def forward(self, x: Tensor, past: Optional[tuple[Tensor, Tensor]] = None):
+    def forward(self, x: Tensor, past: tuple[Tensor, Tensor] | None = None):
         attention, present = self.attn(self.norm1(x), past)
         x = x + attention
         return x + self.ffn(self.norm2(x)), present
 
 
 class NovaLanguageModel(nn.Module):
-    def __init__(self, config: ModelConfig = ModelConfig()) -> None:
+    def __init__(self, config: ModelConfig | None = None) -> None:
         super().__init__()
-        self.config = config
+        self.config = config or ModelConfig()
         self.token_embedding = nn.Embedding(config.vocab_size, config.n_embd)
         self.blocks = nn.ModuleList(TransformerBlock(config) for _ in range(config.n_layer))
         self.norm = RMSNorm(config.n_embd)
@@ -172,9 +172,9 @@ class NovaLanguageModel(nn.Module):
     def forward(
         self,
         tokens: Tensor,
-        targets: Optional[Tensor] = None,
-        past_key_values: Optional[list[tuple[Tensor, Tensor]]] = None,
-    ) -> tuple[Tensor, Optional[Tensor], list[tuple[Tensor, Tensor]]]:
+        targets: Tensor | None = None,
+        past_key_values: list[tuple[Tensor, Tensor]] | None = None,
+    ) -> tuple[Tensor, Tensor | None, list[tuple[Tensor, Tensor]]]:
         if tokens.size(1) > self.config.block_size:
             raise ValueError(f"sequence is longer than block_size={self.config.block_size}")
         x = self.token_embedding(tokens)
@@ -193,7 +193,7 @@ class NovaLanguageModel(nn.Module):
     def generate(self, tokens: Tensor, max_new_tokens: int, temperature: float = 0.8, top_k: int = 40) -> Tensor:
         self.eval()
         tokens = tokens[:, -self.config.block_size :]
-        past: Optional[list[tuple[Tensor, Tensor]]] = None
+        past: list[tuple[Tensor, Tensor]] | None = None
         for _ in range(max_new_tokens):
             if past is None:
                 logits, _, past = self(tokens)

@@ -9,7 +9,7 @@ os.makedirs("shots", exist_ok=True)
 
 
 def sh(cmd):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, check=False).stdout
 
 
 def dump():
@@ -18,7 +18,7 @@ def dump():
         sh("adb pull /sdcard/ui.xml /tmp/ui.xml")
         try:
             return ET.parse("/tmp/ui.xml").getroot()
-        except Exception:
+        except (OSError, ET.ParseError):
             time.sleep(2)
     return None
 
@@ -55,7 +55,7 @@ def tap(root, needle):
 def shot(name):
     with open(f"shots/{name}.png", "wb") as f:
         f.write(subprocess.run("adb exec-out screencap -p", shell=True,
-                               capture_output=True).stdout)
+                               capture_output=True, check=False).stdout)
     print("saved", name)
 
 
@@ -64,12 +64,12 @@ def dismiss_system_dialog(root):
         for n in all_nodes(root):
             pkg = n.get("package") or ""
             text = (n.get("text") or "")
-            if "permissioncontroller" in pkg or "packageinstaller" in pkg:
-                if label.lower() in text.lower() and center(n):
-                    x, y = center(n)
-                    sh(f"adb shell input tap {x} {y}")
-                    time.sleep(1.5)
-                    return True
+            if (("permissioncontroller" in pkg or "packageinstaller" in pkg)
+                    and label.lower() in text.lower() and center(n)):
+                x, y = center(n)
+                sh(f"adb shell input tap {x} {y}")
+                time.sleep(1.5)
+                return True
     return False
 
 
