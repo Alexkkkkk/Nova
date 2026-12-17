@@ -3,6 +3,6 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "start": "node server.mjs", "check": "node --check server.mjs" },
+  "scripts": { "start": "node server.mjs", "telegram": "node telegram-bot.mjs", "check": "node --check server.mjs && node --check telegram-bot.mjs" },
   "engines": { "node": ">=20" }
 }

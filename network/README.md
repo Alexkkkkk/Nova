@@ -45,3 +45,33 @@ NOVA_RELAY_PORT=8787 NOVA_RELAY_DB=./nova-network.json npm start
 ```
 
 Для production использовать HTTPS reverse proxy, отдельный persistent volume и секрет `NOVA_ADMIN_KEY`. Relay рассчитан на горизонтальное расширение после замены JSON-хранилища на PostgreSQL/Redis.
+
+## Telegram bot на VPS
+
+Telegram не является хостингом: бот запускается на VPS и работает через Bot API polling.
+
+```bash
+sudo mkdir -p /opt/nova /var/lib/nova-network /etc/nova
+sudo cp -r network /opt/nova/
+sudo cp network/nova-*.service /etc/systemd/system/
+sudo chmod 700 /var/lib/nova-network
+sudo nano /etc/nova/nova-network.env
+```
+
+В `/etc/nova/nova-network.env` указывается только новый токен, полученный после отзыва старого:
+
+```dotenv
+TELEGRAM_BOT_TOKEN=NEW_TOKEN_FROM_BOTFATHER
+NOVA_RELAY_URL=http://127.0.0.1:8787
+NOVA_RELAY_PORT=8787
+NOVA_RELAY_DB=/var/lib/nova-network/nova-network.json
+```
+
+```bash
+sudo chmod 600 /etc/nova/nova-network.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now nova-relay.service nova-network.service
+curl http://127.0.0.1:8787/health
+```
+
+Никогда не помещай токен в Git, APK, логи или обычное сообщение чата.
