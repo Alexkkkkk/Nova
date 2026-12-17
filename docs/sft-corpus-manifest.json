@@ -1,0 +1,86 @@
+{
+  "generator": "scripts/build_sft_corpus.py",
+  "corpus": "corpus/nova-docs.jsonl",
+  "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
+  "rights": "Original Nova documentation written for this repository; no third-party or personal data",
+  "format": "JSONL, one dialogue per line, field 'messages'",
+  "roles": [
+    "system",
+    "user",
+    "assistant"
+  ],
+  "dialogues": 145,
+  "sources": [
+    {
+      "source": "README.md",
+      "sha256": "d58fe306703dc5282a593886c2c9b52fc9676601a2d5abdc7df4f6636f5e75ee",
+      "chars": 10778
+    },
+    {
+      "source": "CONTRIBUTING.md",
+      "sha256": "d3af73141bcaece53c3e2ebd809da908cd29f3bb9894b41badaf937cef2355b2",
+      "chars": 3838
+    },
+    {
+      "source": "SECURITY.md",
+      "sha256": "7515c85afdb230d4d5757e8e1f4e55179032e025d4e1f6139772fe429edcc70d",
+      "chars": 1650
+    },
+    {
+      "source": "training/README.md",
+      "sha256": "40edfd240979b8378fd1d9b844a4ffb72e7a298d1a2dc2e09015fe98c5a538c9",
+      "chars": 3757
+    },
+    {
+      "source": "ai-local/README.md",
+      "sha256": "5c6c9ee3dffc3a157b94f59b25d37b41e9c959def21bf7d735fef454a9d7177e",
+      "chars": 1670
+    },
+    {
+      "source": "docs/code-review.md",
+      "sha256": "bfe6b698b15e5d88d5d21add52da41aee09ee199266aaac6425fa22be047d38d",
+      "chars": 13464
+    },
+    {
+      "source": "docs/github-integration.md",
+      "sha256": "946ebe92e3886e8507fea550fb88b052f4e9932caae3f9d43b9e1ec51af94e63",
+      "chars": 2581
+    },
+    {
+      "source": "docs/kimi-k3.md",
+      "sha256": "2ea3367b7994434dd42367f0c070b07c6df6dac42926d00056dd968f0dbf1429",
+      "chars": 2839
+    },
+    {
+      "source": "docs/llamacpp-engine.md",
+      "sha256": "253227c3f78bbfa24b1a784a7365527125b4e0a45a20b1bc7c1b744c820f222b",
+      "chars": 5548
+    },
+    {
+      "source": "docs/local-ai-unified.md",
+      "sha256": "c36bcbdb80713b4ba23ea3146701f088068fd069620a79a75a78ea291bb90ad2",
+      "chars": 3003
+    },
+    {
+      "source": "docs/mobile-inference.md",
+      "sha256": "9382468619da828effdfd2939db9b81917e84d068243ea7db1feebcff4e55983",
+      "chars": 4824
+    },
+    {
+      "source": "docs/proteus.md",
+      "sha256": "9b4cdef78c3ab0ec761b952de51ae0463d0c6db05aa6f449db9e5a64ef441f38",
+      "chars": 2341
+    },
+    {
+      "source": "docs/roadmap.md",
+      "sha256": "351e62deb93d24fea1032ff2b778e6f90ed67a32045caa8e19d3322e17cb5b63",
+      "chars": 1186
+    },
+    {
+      "source": "docs/seedlm.md",
+      "sha256": "b851e99cfc76124874eaeac74cb45703d6b96b90968ae24f392c59df210fd434",
+      "chars": 3763
+    }
+  ],
+  "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"
+}

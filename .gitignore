@@ -58,3 +58,6 @@ runs/
 checkpoints/
 data.txt
 models/
+
+# SFT corpus (issue #61): generated locally, never committed
+corpus/
