@@ -65,6 +65,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val localRuntime = LocalModelRuntime(app)
     private var localEngine: LlamaCppEngine? = null
     private var localEnginePath: String? = null
+    private var localEngineFailedPath: String? = null
     private val themeRepository = ThemeRepository.get(app)
 
     private val _localModelPath = MutableStateFlow(settings.localModelPath)
@@ -128,11 +129,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun ensureBundledModel() {
         val configuredPath = settings.localModelPath
-        if (bundledModelChecked || (configuredPath.isNotBlank() && File(configuredPath).isFile)) return
+        val bundledTarget = File(getApplication<Application>().filesDir, "models/nova-model.gguf")
+        val configuredIsBundled = configuredPath == bundledTarget.absolutePath
+        if (bundledModelChecked ||
+            (configuredPath.isNotBlank() && File(configuredPath).isFile &&
+                (!configuredIsBundled || isValidGguf(File(configuredPath))))
+        ) return
         withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             val target = File(app.filesDir, "models/nova-model.gguf")
-            if (!target.isFile || target.length() == 0L) {
+            if (!isValidGguf(target)) {
+                target.delete()
                 runCatching {
                     app.assets.open("nova-model.gguf").use { input ->
                         target.parentFile?.mkdirs()
@@ -140,7 +147,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            if (target.isFile && target.length() > 0L) {
+            if (isValidGguf(target)) {
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
             } else if (configuredPath.isNotBlank() && !File(configuredPath).isFile) {
@@ -151,6 +158,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             bundledModelChecked = true
         }
+    }
+
+    private fun isValidGguf(file: File): Boolean {
+        if (!file.isFile || file.length() < 1_048_576L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val magic = ByteArray(4)
+                input.read(magic) == 4 &&
+                    magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+            }
+        }.getOrDefault(false)
     }
 
     fun localModelDescription(): String {
@@ -176,6 +194,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     } ?: error("Не удалось открыть выбранный файл")
                 }
                 closeLocalEngine()
+                localEngineFailedPath = null
                 localRuntime.close()
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
@@ -188,6 +207,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearLocalModel() {
         closeLocalEngine()
+        localEngineFailedPath = null
         localRuntime.close()
         settings.localModelPath = ""
         _localModelPath.value = ""
@@ -200,6 +220,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 localRuntime.initialize(spec)
+                localEngineFailedPath = null
                 settings.localModelPath = File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
                 _localModelPath.value = settings.localModelPath
             }.onFailure { error ->
@@ -469,8 +490,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val enriched = enrichWithMemory(enrichExplicitGitHubLink(history))
         if (localRuntime.isReady()) {
             return localRuntime.generate(enriched)
-                .catch { error ->
-                    _error.value = error.message ?: "Ошибка локального inference"
+                .catch {
                     emit(jniOrFallback(history))
                 }
         }
@@ -495,6 +515,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun jniOrFallback(history: List<Pair<String, String>>): String {
         val path = settings.localModelPath
         if (path.isBlank() || !File(path).isFile) return fallbackEngine.generate(history)
+        if (localEngineFailedPath == path) return fallbackEngine.generate(history)
         if (localEngine == null || localEnginePath != path) {
             localEngine?.close()
             localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
@@ -503,7 +524,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val engine = localEngine ?: return fallbackEngine.generate(history)
         val result = engine.generate(history)
         engine.lastFallbackReason?.let { reason ->
-            _error.value = "Локальная модель не запустилась: $reason"
+            // Native-ошибка уже обработана внутри LlamaCppEngine: он вернул
+            // безопасный fallback. Не показываем внутреннюю диагностику как
+            // красную ошибку чата и не повторяем неудачную загрузку каждый раз.
+            localEngineFailedPath = path
+            android.util.Log.w("ChatViewModel", "GGUF fallback: $reason")
         }
         return result
     }
