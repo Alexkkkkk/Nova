@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    // org.jetbrains.kotlin.android удалён: AGP 9 использует built-in Kotlin.
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -11,7 +12,7 @@ val ciKeystorePath = System.getenv("KEYSTORE_PATH")
 // без NDK можно явно указать -Pnova.enableNative=false.
 val enableNative = (findProperty("nova.enableNative") as String?)?.toBoolean() ?: true
 
-// AGP 9 uses built-in Kotlin; configure its compiler at module level.
+// Built-in Kotlin (AGP 9): android.kotlinOptions{} заменён на kotlin.compilerOptions{}.
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -20,12 +21,16 @@ kotlin {
 
 android {
     namespace = "com.nova.app"
+    // API 37 требуется новым androidx (Compose BOM 2026.12.00 / material3-ripple 1.5.0,
+    // Room 2.8.x) и поддерживается AGP 9.5.
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.nova.app"
         minSdk = 26
+        // targetSdk оставлен 35: поведенческие требования API 37
+        // подключим отдельным PR после ручного тестирования.
         targetSdk = 35
         versionCode = 25
         versionName = "0.4.7"
