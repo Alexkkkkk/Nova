@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 from training.validate_corpus import split_train_val, validate_file
@@ -181,6 +182,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, default=Path("qwen-nova-lora"))
     parser.add_argument("--merged-out", type=Path, default=Path("qwen-nova-merged"))
+    parser.add_argument(
+        "--metrics-out",
+        type=Path,
+        default=None,
+        help="write training parameters, package versions, duration and eval metrics as JSON",
+    )
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--lr", type=float, default=2e-4)
@@ -221,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
             "pip install -r training/finetune_requirements.txt"
         ) from error
 
+    started_at = time.time()
     tokenizer = AutoTokenizer.from_pretrained(str(args.model_dir))
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -281,6 +289,45 @@ def main(argv: list[str] | None = None) -> int:
     model.save_pretrained(str(args.merged_out))
     tokenizer.save_pretrained(str(args.merged_out))
     print(f"merged checkpoint saved to {args.merged_out}")
+    if args.metrics_out is not None:
+        from importlib.metadata import PackageNotFoundError, version
+
+        def package_version(name: str) -> str | None:
+            try:
+                return version(name)
+            except PackageNotFoundError:
+                return None
+
+        report = {
+            "data": str(args.data),
+            "model_dir": str(args.model_dir),
+            "lora_out": str(args.out),
+            "merged_out": str(args.merged_out),
+            "parameters": {
+                "epochs": args.epochs,
+                "batch_size": args.batch_size,
+                "learning_rate": args.lr,
+                "max_length": args.max_length,
+                "val_ratio": args.val_ratio,
+                "seed": args.seed,
+            },
+            "examples": {
+                "train": len(train_dataset),
+                "validation": len(eval_dataset) if eval_dataset else 0,
+            },
+            "metrics": metrics,
+            "duration_seconds": round(time.time() - started_at, 3),
+            "packages": {
+                name: package_version(name)
+                for name in ("torch", "transformers", "peft", "datasets")
+            },
+        }
+        args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
+        args.metrics_out.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n",
+            encoding="utf-8",
+        )
+        print(f"training report saved to {args.metrics_out}")
     print(
         "next: convert to GGUF with llama.cpp "
         "(convert_hf_to_gguf.py + llama-quantize), then `python scripts/gguf_info.py "
