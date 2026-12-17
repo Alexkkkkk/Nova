@@ -32,8 +32,9 @@ Then convert to GGUF (llama.cpp repository):
   python scripts/gguf_info.py nova-qwen-q4_k_m.gguf     # size + SHA-256
 
 No network calls happen inside this script: the base model must already be in
---model-dir (download it once with `huggingface-cli download
-Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen2.5-0.5b`).
+--model-dir (download it once with `hf download
+Qwen/Qwen2.5-0.5B-Instruct --local-dir models/qwen2.5-0.5b`; the old
+`huggingface-cli` entry point no longer exists in huggingface_hub >= 1.0).
 """
 from __future__ import annotations
 
