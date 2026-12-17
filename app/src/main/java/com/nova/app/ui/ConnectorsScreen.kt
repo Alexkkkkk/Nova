@@ -51,7 +51,8 @@ import com.nova.app.viewmodel.ChatViewModel
 fun ConnectorsSheet(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
-    onOpenGitHub: () -> Unit
+    onOpenGitHub: () -> Unit,
+    onOpenColab: () -> Unit
 ) {
     val github by vm.githubState.collectAsState()
     var addDialog by remember { mutableStateOf(false) }
@@ -82,7 +83,11 @@ fun ConnectorsSheet(
                     connected = connected,
                     detail = if (connected) "@${github.connectedLogin}" else null,
                     onClick = {
-                        if (spec.wired) onOpenGitHub() else infoSpec = spec
+                        when {
+                            spec.id == ConnectorCatalog.COLAB -> onOpenColab()
+                            spec.wired -> onOpenGitHub()
+                            else -> infoSpec = spec
+                        }
                     }
                 )
             }
@@ -108,7 +113,12 @@ fun ConnectorsSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (spec.wired) {
+                            if (spec.id == ConnectorCatalog.COLAB) {
+                                TextButton(onClick = {
+                                    addDialog = false
+                                    onOpenColab()
+                                }) { Text("Открыть Colab") }
+                            } else if (spec.wired) {
                                 TextButton(onClick = {
                                     addDialog = false
                                     onOpenGitHub()
@@ -257,7 +267,11 @@ private fun ConnectorRow(
             }
         }
         Text(
-            text = if (connected) "Подключено" else "Connect",
+            text = when {
+                connected -> "Подключено"
+                spec.externalUrl != null -> "Открыть"
+                else -> "Connect"
+            },
             style = MaterialTheme.typography.labelMedium,
             color = if (connected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant

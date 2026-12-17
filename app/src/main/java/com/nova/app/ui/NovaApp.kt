@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.widget.TextView
@@ -494,6 +495,14 @@ fun NovaApp(
             onOpenGitHub = {
                 showConnectors = false
                 showGitHub = true
+            },
+            onOpenColab = {
+                showConnectors = false
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://colab.research.google.com/"))
+                    )
+                }
             }
         )
     }

@@ -13,12 +13,14 @@ data class ConnectorSpec(
     val title: String,
     val description: String,
     val beta: Boolean = false,
-    val wired: Boolean = false
+    val wired: Boolean = false,
+    val externalUrl: String? = null
 )
 
 object ConnectorCatalog {
 
     const val GITHUB = "github"
+    const val COLAB = "colab"
 
     val connectors: List<ConnectorSpec> = listOf(
         ConnectorSpec(
@@ -58,6 +60,13 @@ object ConnectorCatalog {
             id = "google_workspace",
             title = "Google Workspace",
             description = "Доступ к Docs, Drive и Sheets требует OAuth-приложения Google Workspace."
+        ),
+        ConnectorSpec(
+            id = COLAB,
+            title = "Google Colab",
+            description = "Открывает официальный Google Colab в браузере. Вход выполняется Google, " +
+                "а пароль и токен не хранятся в Nova.",
+            externalUrl = "https://colab.research.google.com/"
         ),
         ConnectorSpec(
             id = "meta_ads",
