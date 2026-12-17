@@ -74,4 +74,4 @@ python -m training.finetune_qwen --data corpus/nova-docs.jsonl --model-dir /tmp/
 ```
 
 Полный цикл на GPU — `training/Nova_Qwen2_5_LoRA_Colab.ipynb`,
-экспорт в мобильный GGUF — `./scripts/export_gguf.sh <merged-dir> <out.gguf>`.
+экспорт в мобильный GGUF — `./scripts/export_gguf.sh <merged-dir> <out.gguf>`; скрипт по умолчанию берёт тот же коммит llama.cpp, что закреплён сабмодулем `app/src/main/cpp/llama.cpp` (`LLAMA_REF` переопределяет), поэтому формат GGUF не разъезжается с рантаймом в APK.

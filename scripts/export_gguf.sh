@@ -3,15 +3,21 @@
 #
 #   ./scripts/export_gguf.sh qwen-nova-merged nova-qwen-q4_k_m.gguf
 #
-# Env knobs: QUANT (Q4_K_M), LLAMA_DIR (.cache/llama.cpp), LLAMA_REF (pinned tag/commit),
-#            GOPY (python interpreter), JOBS.
+# Env knobs: QUANT (Q4_K_M), LLAMA_DIR (.cache/llama.cpp), LLAMA_REF, GOPY, JOBS.
+#
+# LLAMA_REF defaults to the llama.cpp commit pinned by the app's submodule
+# (app/src/main/cpp/llama.cpp) instead of `master`: issue #63 asks for the
+# converter that matches the pinned runtime, so the GGUF layout cannot drift
+# away from what the APK ships.
 set -euo pipefail
 
 HF_DIR="${1:-qwen-nova-merged}"
 OUT_GGUF="${2:-nova-qwen-q4_k_m.gguf}"
 QUANT="${QUANT:-Q4_K_M}"
 LLAMA_DIR="${LLAMA_DIR:-.cache/llama.cpp}"
-LLAMA_REF="${LLAMA_REF:-master}"
+LLAMA_REPO="${LLAMA_REPO:-https://github.com/ggml-org/llama.cpp.git}"
+PINNED_LLAMA_COMMIT="d2f83055d6e3b379b5d34c4837122a918cf402c2"  # = app/src/main/cpp/llama.cpp submodule
+LLAMA_REF="${LLAMA_REF:-$PINNED_LLAMA_COMMIT}"
 PY_BIN="${GOPY:-python3}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
@@ -20,12 +26,26 @@ if [[ ! -d "$HF_DIR" ]]; then
   exit 1
 fi
 
+fetch_llama() {
+  rm -rf "$LLAMA_DIR"
+  mkdir -p "$LLAMA_DIR"
+  git -C "$LLAMA_DIR" init --quiet
+  git -C "$LLAMA_DIR" remote add origin "$LLAMA_REPO"
+  if [[ "$LLAMA_REF" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "==> fetching llama.cpp by commit $LLAMA_REF"
+    git -C "$LLAMA_DIR" fetch --depth 1 origin "$LLAMA_REF"
+    git -C "$LLAMA_DIR" checkout --quiet --detach FETCH_HEAD
+  else
+    echo "==> cloning llama.cpp ($LLAMA_REF)"
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$LLAMA_REF" "$LLAMA_REPO" "$LLAMA_DIR"
+  fi
+}
+
 if [[ ! -f "$LLAMA_DIR/convert_hf_to_gguf.py" ]]; then
-  echo "==> cloning llama.cpp ($LLAMA_REF) into $LLAMA_DIR"
-  mkdir -p "$(dirname "$LLAMA_DIR")"
-  git clone --depth 1 --branch "$LLAMA_REF" https://github.com/ggml-org/llama.cpp.git "$LLAMA_DIR"
+  fetch_llama
 fi
 
+echo "==> llama.cpp at $(git -C "$LLAMA_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
 echo "==> installing conversion dependencies"
 "$PY_BIN" -m pip install --quiet -r "$LLAMA_DIR/requirements/requirements-convert_hf_to_gguf.txt" 2>/dev/null \
   || "$PY_BIN" -m pip install --quiet gguf sentencepiece
