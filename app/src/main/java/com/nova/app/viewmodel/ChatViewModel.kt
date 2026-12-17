@@ -11,6 +11,7 @@ import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.LocalModelRuntime
 import com.nova.app.ai.ModelSpec
 import com.nova.app.ai.RuntimeSnapshot
+import com.nova.app.ai.TokenEstimator
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
@@ -45,7 +46,10 @@ data class GitHubUiState(
 data class UiMessage(
     val id: Long,
     val role: String,
-    val content: String
+    val content: String,
+    val tokensEstimate: Int = 0,
+    val latencyMs: Long = 0,
+    val feedback: Int = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -78,7 +82,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList())
             else dao.observeMessages(id).map { list ->
-                list.map { UiMessage(it.id, it.role, it.content) }
+                list.map { message ->
+                    UiMessage(
+                        id = message.id,
+                        role = message.role,
+                        content = message.content,
+                        tokensEstimate = message.tokensEstimate,
+                        latencyMs = message.latencyMs,
+                        feedback = message.feedback
+                    )
+                }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -312,16 +325,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val cid: Long = convId
             val now = System.currentTimeMillis()
             dao.insertMessage(
-                MessageEntity(conversationId = cid, role = "user", content = content, createdAt = now)
+                MessageEntity(
+                    conversationId = cid,
+                    role = "user",
+                    content = content,
+                    createdAt = now,
+                    tokensEstimate = TokenEstimator.estimate(content)
+                )
             )
             dao.touch(cid, now)
+            generateReply(cid)
+        }
+    }
 
-            val history: List<Pair<String, String>> = dao.getMessages(cid).map { it.role to it.content }
-
-            _busy.value = true
+    /** «Повторить»: удаляет выбранный ответ ассистента и генерирует новый по той же истории. */
+    fun regenerate(messageId: Long) {
+        if (_busy.value) return
+        viewModelScope.launch {
+            val cid = _currentConversationId.value ?: return@launch
+            dao.deleteMessage(messageId)
             _error.value = null
-            val sb = StringBuilder()
-            _streaming.value = ""
+            generateReply(cid)
+        }
+    }
+
+    /** Оценка ответа: 1 — нравится, -1 — не нравится, 0 — снять оценку. */
+    fun setMessageFeedback(messageId: Long, feedback: Int) {
+        viewModelScope.launch { dao.setMessageFeedback(messageId, feedback) }
+    }
+
+    private suspend fun generateReply(cid: Long) {
+        val history: List<Pair<String, String>> = dao.getMessages(cid).map { it.role to it.content }
+        if (history.none { it.first == "user" }) return
+        _busy.value = true
+        _error.value = null
+        val sb = StringBuilder()
+        _streaming.value = ""
+        val startedAt = System.currentTimeMillis()
+        try {
             ensureBundledModel()
             // Стримим токены в UI, пока модель их выдаёт: первый чанк появляется
             // заметно раньше полного ответа, что критично на 8 ГБ устройстве.
@@ -340,11 +381,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         conversationId = cid,
                         role = "assistant",
                         content = sb.toString(),
-                        createdAt = System.currentTimeMillis()
+                        createdAt = System.currentTimeMillis(),
+                        tokensEstimate = TokenEstimator.estimate(sb.toString()),
+                        latencyMs = System.currentTimeMillis() - startedAt
                     )
                 )
                 dao.touch(cid, System.currentTimeMillis())
             }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            _error.value = error.message ?: "Не удалось получить ответ локальной модели"
+        } finally {
             _streaming.value = null
             _busy.value = false
         }

@@ -1,12 +1,20 @@
 package com.nova.app.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
@@ -32,11 +40,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +67,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +101,7 @@ import com.nova.app.viewmodel.ChatViewModel
 import com.nova.app.viewmodel.UiMessage
 import io.noties.markwon.Markwon
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,8 +123,31 @@ fun NovaApp(
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
     var showGitHub by remember { mutableStateOf(false) }
+    var showConnectors by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+    var selectedText by remember { mutableStateOf<String?>(null) }
+    var usageMessage by remember { mutableStateOf<UiMessage?>(null) }
+    val tts = remember(context) { TextToSpeech(context.applicationContext, TextToSpeech.OnInitListener { }) }
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+    val handleAction: (UiMessage, MessageAction) -> Unit = { msg, action ->
+        when (action) {
+            MessageAction.COPY -> copyToClipboard(context, msg.content)
+            MessageAction.SELECT -> selectedText = msg.content
+            MessageAction.RETRY -> vm.regenerate(msg.id)
+            MessageAction.LIKE -> vm.setMessageFeedback(msg.id, if (msg.feedback == 1) 0 else 1)
+            MessageAction.DISLIKE -> vm.setMessageFeedback(msg.id, if (msg.feedback == -1) 0 else -1)
+            MessageAction.READ_ALOUD -> speakOutLoud(tts, context, msg.content)
+            MessageAction.SHARE -> shareText(context, msg.content)
+            MessageAction.USAGE -> usageMessage = msg
+        }
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -248,6 +284,12 @@ fun NovaApp(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showConnectors = true }) {
+                            Icon(
+                                painterResource(R.drawable.ic_link),
+                                contentDescription = "Коннекторы"
+                            )
+                        }
                         IconButton(onClick = { showSettings = true }) {
                             Icon(
                                 painterResource(R.drawable.ic_settings),
@@ -353,7 +395,10 @@ fun NovaApp(
                         }
                     }
                     items(messages, key = { it.id }) { msg ->
-                        MessageBubble(msg)
+                        MessageBubble(
+                            msg = msg,
+                            onAction = { action -> handleAction(msg, action) }
+                        )
                     }
                     streaming?.let { partial ->
                         item {
@@ -442,31 +487,243 @@ fun NovaApp(
     if (showGitHub) {
         GitHubPublishDialog(vm = vm, onDismiss = { showGitHub = false })
     }
+    if (showConnectors) {
+        ConnectorsSheet(
+            vm = vm,
+            onDismiss = { showConnectors = false },
+            onOpenGitHub = {
+                showConnectors = false
+                showGitHub = true
+            }
+        )
+    }
+    selectedText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { selectedText = null },
+            title = { Text("Выбрать текст") },
+            text = {
+                SelectionContainer(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(text)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedText = null }) { Text("Готово") }
+            }
+        )
+    }
+    usageMessage?.let { msg ->
+        val snapshot by vm.runtimeSnapshot.collectAsState()
+        AlertDialog(
+            onDismissRequest = { usageMessage = null },
+            title = { Text("Расход за этот раунд") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Символов в ответе: ${msg.content.length}")
+                    Text("Оценка токенов: ~${msg.tokensEstimate}")
+                    if (msg.latencyMs > 0) Text("Время ответа: ${formatDuration(msg.latencyMs)}")
+                    Text("Рантайм: ${snapshot.backend ?: "встроенный автономный слой Nova"}")
+                    Text(
+                        "Токены оцениваются приближённо (символы / 4): встроенный счётчик llama.cpp " +
+                            "в интерфейс пока не выведен. Внешних запросов нет, расход не тарифицируется.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { usageMessage = null }) { Text("Закрыть") }
+            }
+        )
+    }
+}
+
+enum class MessageAction { COPY, SELECT, RETRY, LIKE, DISLIKE, READ_ALOUD, SHARE, USAGE }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MessageBubble(
+    msg: UiMessage,
+    onAction: (MessageAction) -> Unit = {}
+) {
+    val isUser = msg.role == "user"
+    var menuOpen by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        Box {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        color = if (isUser) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = { menuOpen = true }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
+                if (isUser) {
+                    Text(msg.content)
+                } else {
+                    MarkdownText(msg.content)
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                MessageMenuItem("Копировать", R.drawable.ic_copy) {
+                    menuOpen = false
+                    onAction(MessageAction.COPY)
+                }
+                MessageMenuItem("Выбрать текст", R.drawable.ic_select_text) {
+                    menuOpen = false
+                    onAction(MessageAction.SELECT)
+                }
+                if (!isUser) {
+                    MessageMenuItem("Повторить", R.drawable.ic_retry) {
+                        menuOpen = false
+                        onAction(MessageAction.RETRY)
+                    }
+                }
+                MessageMenuItem(
+                    if (msg.feedback == 1) "Нравится ✓" else "Нравится",
+                    R.drawable.ic_thumb_up
+                ) {
+                    menuOpen = false
+                    onAction(MessageAction.LIKE)
+                }
+                MessageMenuItem(
+                    if (msg.feedback == -1) "Не нравится ✓" else "Не нравится",
+                    R.drawable.ic_thumb_down
+                ) {
+                    menuOpen = false
+                    onAction(MessageAction.DISLIKE)
+                }
+                MessageMenuItem("Читать вслух", R.drawable.ic_volume) {
+                    menuOpen = false
+                    onAction(MessageAction.READ_ALOUD)
+                }
+                MessageMenuItem("Поделиться", R.drawable.ic_share) {
+                    menuOpen = false
+                    onAction(MessageAction.SHARE)
+                }
+                if (!isUser && msg.id > 0) {
+                    MessageMenuItem("Расход за этот раунд", R.drawable.ic_usage) {
+                        menuOpen = false
+                        onAction(MessageAction.USAGE)
+                    }
+                }
+            }
+        }
+        if (!isUser && msg.id > 0) {
+            Row(
+                modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MessageActionButton(R.drawable.ic_copy, "Копировать ответ") {
+                    onAction(MessageAction.COPY)
+                }
+                MessageActionButton(
+                    icon = R.drawable.ic_thumb_up,
+                    description = "Нравится",
+                    tint = if (msg.feedback == 1) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                ) { onAction(MessageAction.LIKE) }
+                MessageActionButton(
+                    icon = R.drawable.ic_thumb_down,
+                    description = "Не нравится",
+                    tint = if (msg.feedback == -1) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                ) { onAction(MessageAction.DISLIKE) }
+                if (msg.tokensEstimate > 0) {
+                    Text(
+                        text = "~${msg.tokensEstimate} ток.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
-fun MessageBubble(msg: UiMessage) {
-    val isUser = msg.role == "user"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 320.dp)
-                .background(
-                    color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-        ) {
-            if (isUser) {
-                Text(msg.content)
-            } else {
-                MarkdownText(msg.content)
-            }
+private fun MessageMenuItem(label: String, @DrawableRes icon: Int, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun MessageActionButton(
+    @DrawableRes icon: Int,
+    description: String,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("Nova", text))
+    Toast.makeText(context, "Скопировано в буфер обмена", Toast.LENGTH_SHORT).show()
+}
+
+private fun shareText(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    val chooser = Intent.createChooser(intent, "Поделиться текстом")
+    runCatching { context.startActivity(chooser) }
+        .onFailure {
+            Toast.makeText(context, "Не удалось открыть меню «Поделиться»", Toast.LENGTH_SHORT).show()
         }
+}
+
+private fun speakOutLoud(tts: TextToSpeech, context: Context, text: String) {
+    val clean = text.trim()
+    if (clean.isEmpty()) return
+    val result = runCatching { tts.setLanguage(Locale("ru", "RU")) }
+        .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+    if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+        tts.setLanguage(Locale.getDefault())
+    }
+    val status = tts.speak(clean.take(3900), TextToSpeech.QUEUE_FLUSH, null, "nova-utterance")
+    if (status != TextToSpeech.SUCCESS) {
+        Toast.makeText(context, "Синтез речи недоступен на этом устройстве", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun formatDuration(milliseconds: Long): String {
+    val seconds = milliseconds / 1000.0
+    return if (seconds >= 60.0) {
+        "${(seconds / 60.0).toInt()} мин ${(seconds % 60.0).toInt()} с"
+    } else {
+        String.format(Locale.US, "%.1f с", seconds)
     }
 }
 

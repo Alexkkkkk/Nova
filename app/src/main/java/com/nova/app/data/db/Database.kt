@@ -43,7 +43,13 @@ data class MessageEntity(
     val conversationId: Long,
     val role: String,
     val content: String,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Приближённая оценка числа токенов сообщения (см. TokenEstimator). */
+    val tokensEstimate: Int = 0,
+    /** Время генерации ответа в миллисекундах (0 для сообщений пользователя). */
+    val latencyMs: Long = 0,
+    /** Оценка ответа: 0 — нет, 1 — нравится, -1 — не нравится. */
+    val feedback: Int = 0
 )
 
 @Dao
@@ -67,13 +73,19 @@ interface ChatDao {
     @Query("UPDATE conversations SET updatedAt = :time WHERE id = :id")
     suspend fun touch(id: Long, time: Long)
 
+    @Query("DELETE FROM messages WHERE id = :messageId")
+    suspend fun deleteMessage(messageId: Long)
+
+    @Query("UPDATE messages SET feedback = :feedback WHERE id = :messageId")
+    suspend fun setMessageFeedback(messageId: Long, feedback: Int)
+
     @Delete
     suspend fun deleteConversation(conversation: ConversationEntity)
 }
 
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -91,6 +103,15 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3: оценка токенов, время ответа и оценка сообщения. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN tokensEstimate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN latencyMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: NovaDatabase? = null
 
@@ -101,7 +122,7 @@ abstract class NovaDatabase : RoomDatabase() {
                     NovaDatabase::class.java,
                     "nova.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }
