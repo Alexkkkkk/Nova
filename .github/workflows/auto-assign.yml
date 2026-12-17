@@ -1,16 +1,38 @@
 name: "Auto-assign PR author"
 
+# Раньше здесь стоял kentaro-m/auto-assign-action@v2.0.2 + .github/auto_assign.yml
+# (numberOfAssignees: 0), и воркфлоу падал на старте (startup_failure, 0 jobs) на
+# каждом PR — автор ни разу не был назначен. Теперь назначение идёт напрямую
+# через REST API из actions/github-script@v9, конфиг-файл не нужен.
+
 on:
   pull_request_target:
     types: [opened]
 
 permissions:
-  pull-requests: write
   issues: write
+  pull-requests: write
 
 jobs:
   assign:
     runs-on: ubuntu-latest
     steps:
       - name: Assign PR to its author
-        uses: kentaro-m/auto-assign-action@v2.0.2
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+
+            if (pr.assignees && pr.assignees.length) {
+              core.info(`auto-assign: PR #${pr.number} already has assignees — skip`);
+              return;
+            }
+            await github.rest.issues.addAssignees({
+              owner,
+              repo,
+              issue_number: pr.number,
+              assignees: [author],
+            });
+            core.info(`auto-assign: PR #${pr.number} assigned to ${author}`);

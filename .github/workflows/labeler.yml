@@ -1,5 +1,10 @@
 name: "Pull Request Labeler"
 
+# Раньше здесь был actions/labeler@v7 + .github/labeler.yml, и воркфлоу падал
+# на старте (startup_failure, 0 jobs) на каждом PR — то есть метки не ставились
+# никогда. Теперь метки раздаёт actions/github-script@v9 через REST API, а
+# правила лежат прямо в этом файле (файл .github/labeler.yml больше не нужен).
+
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
@@ -7,12 +12,79 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 jobs:
   label:
     runs-on: ubuntu-latest
     steps:
-      - name: Auto-label PR by changed files
-        uses: actions/labeler@v7
+      - name: Label PR by changed files
+        uses: actions/github-script@v9
         with:
-          sync-labels: true
+          script: |
+            const rules = {
+              android: ['app/src/**/*.kt', 'app/src/**/*.java'],
+              ui: ['app/src/**/ui/**', 'app/src/**/theme/**'],
+              network: ['app/src/**/network/**', 'app/src/**/api/**'],
+              storage: ['app/src/**/data/**', 'app/src/**/db/**'],
+              ci: ['.github/**'],
+              dependencies: ['gradle/**', '**/build.gradle.kts', 'gradle.properties'],
+              documentation: ['docs/**', '*.md'],
+              release: ['.github/workflows/release.yml', 'app/proguard-rules.pro'],
+            };
+
+            function globToRegExp(glob) {
+              const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+              const pattern = escaped
+                .replace(/\*\*\//g, '\u0000')
+                .replace(/\*\*/g, '\u0001')
+                .replace(/\*/g, '[^/]*')
+                .replace(/\?/g, '[^/]')
+                .replace(/\u0000/g, '(?:.*/)?')
+                .replace(/\u0001/g, '.*');
+              return new RegExp(`^${pattern}$`);
+            }
+
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: number,
+              per_page: 100,
+            });
+            const paths = files.map((f) => f.filename);
+
+            const managed = Object.keys(rules);
+            const wanted = [];
+            for (const [label, globs] of Object.entries(rules)) {
+              const regexes = globs.map(globToRegExp);
+              if (paths.some((p) => regexes.some((re) => re.test(p)))) wanted.push(label);
+            }
+
+            const existing = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+              owner,
+              repo,
+              issue_number: number,
+              per_page: 100,
+            });
+            const present = new Set(existing.map((l) => l.name));
+
+            const toAdd = wanted.filter((l) => !present.has(l));
+            const toRemove = managed.filter((l) => present.has(l) && !wanted.includes(l));
+
+            if (toAdd.length) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: number,
+                labels: toAdd,
+              });
+              core.info(`labeler: added ${toAdd.join(', ')}`);
+            }
+            for (const label of toRemove) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label });
+              core.info(`labeler: removed ${label}`);
+            }
+            core.info(`labeler: ${paths.length} changed files, labels: ${wanted.join(', ') || 'none'}`);
