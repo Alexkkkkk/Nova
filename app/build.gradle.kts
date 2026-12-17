@@ -32,10 +32,10 @@ android {
         // targetSdk оставлен 35: поведенческие требования API 37
         // подключим отдельным PR после ручного тестирования.
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.4.9"
+        versionCode = 28
+        versionName = "0.5.0"
         // Название приложения в системе берётся из этого же versionName:
-        // «Nova 0.4.9» — без второго места, где версию нужно править вручную.
+        // «Nova 0.5.0» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"
 
         if (enableNative) {

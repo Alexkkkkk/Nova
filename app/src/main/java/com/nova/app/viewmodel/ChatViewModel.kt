@@ -100,8 +100,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     )
     val githubState: StateFlow<GitHubUiState> = _githubState
 
+    init {
+        // Синхронизируем встроенную модель с настройками сразу при запуске приложения,
+        // а не только после первого сообщения. Так UI и ChatViewModel видят один и тот
+        // же локальный AI-слой с самого начала.
+        viewModelScope.launch { ensureBundledModel() }
+    }
+
     private suspend fun ensureBundledModel() {
-        if (bundledModelChecked || settings.localModelPath.isNotBlank()) return
+        val configuredPath = settings.localModelPath
+        if (bundledModelChecked || (configuredPath.isNotBlank() && File(configuredPath).isFile)) return
         withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             val target = File(app.filesDir, "models/nova-model.gguf")
@@ -116,6 +124,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (target.isFile && target.length() > 0L) {
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
+            } else if (configuredPath.isNotBlank() && !File(configuredPath).isFile) {
+                // Не оставляем в настройках мёртвый путь: это иначе маскирует
+                // возможность восстановить встроенную модель и вводит UI в заблуждение.
+                settings.localModelPath = ""
+                _localModelPath.value = ""
             }
             bundledModelChecked = true
         }
@@ -159,7 +172,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         localRuntime.close()
         settings.localModelPath = ""
         _localModelPath.value = ""
-        _error.value = "Локальная GGUF-модель отключена. Работает встроенный автономный слой."
+        bundledModelChecked = false
+        _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+        viewModelScope.launch { ensureBundledModel() }
     }
 
     fun startLocalModel(spec: ModelSpec) {
