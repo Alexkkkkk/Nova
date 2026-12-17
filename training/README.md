@@ -50,3 +50,28 @@ Checkpoint содержит веса модели, конфигурацию, с�
 ## Лицензии и данные
 
 Используйте только корпус, на который у вас есть права. Не добавляйте в репозиторий персональные данные, секреты или большие бинарные датасеты.
+
+## Корпус для SFT (issue #61) и проверка пайплайна без GPU
+
+Корпус собирается из собственной MIT-документации репозитория — сторонних текстов
+и персональных данных в нём нет:
+
+```bash
+python scripts/build_sft_corpus.py --out corpus/nova-docs.jsonl \
+    --manifest docs/sft-corpus-manifest.json
+python -m training.validate_corpus --data corpus/nova-docs.jsonl \
+    --val-ratio 0.1 --train-out corpus/train.jsonl --val-out corpus/val.jsonl
+```
+
+`docs/sft-corpus-manifest.json` фиксирует источник, лицензию/права, число диалогов,
+SHA-256 каждого исходного файла и способ разделения train/validation. Сам JSONL в
+репозиторий не попадает (`corpus/` в `.gitignore`) — он воспроизводится одной командой.
+
+Проверить весь путь «JSONL → ChatML → маска loss только на `assistant`» без torch и GPU:
+
+```bash
+python -m training.finetune_qwen --data corpus/nova-docs.jsonl --model-dir /tmp/unused --dry-run
+```
+
+Полный цикл на GPU — `training/Nova_Qwen2_5_LoRA_Colab.ipynb`,
+экспорт в мобильный GGUF — `./scripts/export_gguf.sh <merged-dir> <out.gguf>`.

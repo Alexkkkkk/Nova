@@ -53,6 +53,18 @@ IM_END = "<|im_end|>"
 IGNORE_INDEX = -100
 
 
+class FallbackTokenizer:
+    """Deterministic byte-level tokenizer used by ``--dry-run``.
+
+    ``--dry-run`` proves that corpus -> ChatML -> assistant-only labels works
+    without torch/transformers/GPU (issues #61/#62): every byte becomes one id,
+    so token counts are only indicative of the real Qwen tokenizer.
+    """
+
+    def __call__(self, text: str, add_special_tokens: bool = False) -> dict:
+        return {"input_ids": list(text.encode("utf-8"))}
+
+
 def chat_segments(
     example: dict, system_prompt: str = SYSTEM_PROMPT
 ) -> list[tuple[bool, str]]:
@@ -128,6 +140,35 @@ def load_dataset_records(path: Path) -> list[dict]:
     return report.examples
 
 
+def dry_run(args, train_examples: list[dict], val_examples: list[dict]) -> int:
+    """Validate the whole pipeline without torch: corpus -> ChatML -> labels."""
+    tokenizer = FallbackTokenizer()
+
+    def report(name: str, records: list[dict]) -> None:
+        tokens = 0
+        trainable = 0
+        skipped = 0
+        for record in records:
+            encoded = encode_example(record, tokenizer, max_length=args.max_length)
+            if encoded is None:
+                skipped += 1
+                continue
+            tokens += len(encoded["input_ids"])
+            trainable += sum(1 for label in encoded["labels"] if label != IGNORE_INDEX)
+        print(
+            f"dry-run {name}: examples={len(records)} tokens={tokens} "
+            f"assistant_tokens={trainable} skipped={skipped}"
+        )
+
+    report("train", train_examples)
+    report("validation", val_examples)
+    print(
+        "dry-run OK: corpus is valid, ChatML rendering works, loss is masked to "
+        "assistant tokens only (byte-level fallback tokenizer; real Qwen counts differ)"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True, help="JSONL chat corpus")
@@ -145,6 +186,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-length", type=int, default=1024)
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate + tokenise the corpus and print label statistics, then exit "
+        "(no torch, no GPU, no weights needed)",
+    )
     args = parser.parse_args(argv)
 
     examples = load_dataset_records(args.data)
@@ -152,6 +199,9 @@ def main(argv: list[str] | None = None) -> int:
         examples, val_ratio=args.val_ratio, seed=args.seed
     )
     print(f"train: {len(train_examples)} | validation: {len(val_examples)}")
+
+    if args.dry_run:
+        return dry_run(args, train_examples, val_examples)
 
     try:
         import torch  # noqa: F401
