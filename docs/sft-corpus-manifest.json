@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "corpus/nova-docs.jsonl",
+  "corpus": "/tmp/corpus.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
@@ -13,8 +13,8 @@
   "sources": [
     {
       "source": "README.md",
-      "sha256": "d58fe306703dc5282a593886c2c9b52fc9676601a2d5abdc7df4f6636f5e75ee",
-      "chars": 10778
+      "sha256": "55474726ece9aba8cc7ebc22c30eb485f8e920567df9164d60d197e8259be419",
+      "chars": 11142
     },
     {
       "source": "CONTRIBUTING.md",
