@@ -492,14 +492,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * здесь решается только «есть ли вообще нативный рантайм».
      */
     private suspend fun streamLocally(history: List<Pair<String, String>>): Flow<String> {
-        val enriched = enrichWithMemory(enrichExplicitGitHubLink(history))
+        // enrichExplicitGitHubLink() может читать публичный GitHub URL, а
+        // jniOrFallback() синхронно открывает GGUF. Оба пути запрещены на Main:
+        // на Redmi это приводило к ANR при первом сообщении после неудачного
+        // старта native runtime.
+        val enriched = withContext(Dispatchers.IO) {
+            enrichWithMemory(enrichExplicitGitHubLink(history))
+        }
         if (localRuntime.isReady()) {
             return localRuntime.generate(enriched)
                 .catch {
-                    emit(jniOrFallback(history))
+                    emit(withContext(Dispatchers.Default) { jniOrFallback(history) })
                 }
+                .flowOn(Dispatchers.Default)
         }
-        return flow { emit(jniOrFallback(history)) }
+        return flow {
+            emit(withContext(Dispatchers.Default) { jniOrFallback(enriched) })
+        }
     }
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
