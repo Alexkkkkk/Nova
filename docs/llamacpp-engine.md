@@ -98,7 +98,7 @@ git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.c
 - [x] Сборка промпта + JVM-тесты.
 - [x] CMake + Gradle-флаг, stub-режим без NDK.
 - [x] CI собирает native llama.cpp и проверяет Android unit tests/lint.
-- [x] Встроенная Qwen2.5-0.5B GGUF-модель копируется из APK во внутреннее хранилище.
+- [x] Встроенная Qwen2.5-1.5B Q4_K_M GGUF-модель (~1 ГБ) копируется из APK во внутреннее хранилище.
 - [x] Выбор файла модели через SAF и сохранение пути в `SettingsRepository`.
 - [x] KV-cache очищается перед каждым новым сообщением.
 - [ ] Потоковая выдача токенов: сейчас `generate()` возвращает строку целиком,
