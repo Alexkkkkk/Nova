@@ -120,6 +120,17 @@ Stub-режим можно включить только явно через `-P
 CI собирает APK и прогоняет JVM/pytest-тесты, но ручную проверку на
 конкретном устройстве он не заменяет.
 
+### Запуск и устранение неполадок
+
+| Сценарий | Решение |
+| --- | --- |
+| Нормальная сборка | `git submodule update --init` → `./gradlew assembleDebug` (нативный llama.cpp собирается по умолчанию) |
+| Сборка не удалась, нужен рабочий чат | Установите релизный APK из [Releases](https://github.com/Alexkkkkk/Nova/releases): встроенная Qwen2.5-1.5B Q4_K_M (~1 ГБ; нужно 2–3 ГБ свободного места), копируется и запускается без интернета |
+| Устройство с < 4 ГБ RAM | В **Настройки → Собственный AI-слой** выберите компактную Qwen2.5-0.5B Q2_K из каталога моделей |
+| Подозрение на сбой нативного слоя | Соберите с `-Pnova.enableNative=false`: если в stub-сборке проблема исчезла — дело в нативной компиляции, а не в UI или хранилище |
+| Вылеты, медленный первый запуск | Закройте фоновые приложения (для модели 1.5B желательно 6 ГБ+ RAM), используйте arm64-v8a устройство; причина последнего отката на шаблонный движок видна в UI и в `LlamaCppEngine.lastFallbackReason`, для логов — `adb logcat` (см. [docs/device-testing.md](docs/device-testing.md)) |
+| Проблема воспроизводится | Проверьте открытые issues и создайте новый по шаблону из docs/device-testing.md |
+
 ### Отправка кода в GitHub
 
 Откройте **Настройки (шестерёнка) → GitHub · подключить и отправить код** и добавьте fine-grained personal access token,
@@ -233,6 +244,17 @@ A manual acceptance checklist for real devices (RAM budgets, fallback behavior,
 bug-report template) lives in [docs/device-testing.md](docs/device-testing.md).
 CI builds the APK and runs the JVM/pytest suites, but it cannot replace a
 hands-on check on the specific device you target.
+
+### Troubleshooting
+
+| Scenario | Solution |
+| --- | --- |
+| Normal build | `git submodule update --init` → `./gradlew assembleDebug` (native llama.cpp is compiled by default) |
+| Build fails, need a working chat | Install the release APK from [Releases](https://github.com/Alexkkkkk/Nova/releases): bundled Qwen2.5-1.5B Q4_K_M (~1 GB; 2–3 GB free storage required), copied and started with no network |
+| Device with < 4 GB RAM | In **Settings → Own AI layer**, pick the compact Qwen2.5-0.5B Q2_K from the model catalog |
+| Suspected native-layer failure | Build with `-Pnova.enableNative=false`: if the problem disappears in the stub build, native compilation is the culprit, not the UI or storage |
+| Crashes, slow first run | Close background apps (6 GB+ RAM recommended for the 1.5B model), use an arm64-v8a device; the last fallback reason is visible in the UI and in `LlamaCppEngine.lastFallbackReason`, for logs use `adb logcat` (see [docs/device-testing.md](docs/device-testing.md)) |
+| Problem persists | Check open issues and file a new one using the template from docs/device-testing.md |
 
 ### Setup and first run
 
