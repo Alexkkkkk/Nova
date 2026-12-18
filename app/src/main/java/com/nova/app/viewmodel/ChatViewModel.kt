@@ -148,14 +148,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { localRuntime.initialize(spec) }
             .onFailure { firstError ->
                 android.util.Log.w("ChatViewModel", "Автозапуск встроенной модели не удался: ${firstError.message}")
-                // На устройствах с малой памятью автоматически переходим на компактную
-                // Qwen2.5-0.5B Q2_K, чтобы автономный слой всё равно поднялся.
-                val compact = ModelCatalog.byId("qwen25-05b-q2k")
-                if (compact != null && compact.id != spec.id) {
-                    runCatching { localRuntime.initialize(compact) }
-                        .onFailure {
-                            android.util.Log.w("ChatViewModel", "Компактная модель тоже не поднялась: ${it.message}")
-                        }
+                // На устройствах с малой памятью сначала пробуем 0.5B Q4_0:
+                // это качественнее Q2_K, но всё ещё существенно меньше 1.5B.
+                // Q2_K остаётся вторым fallback, если Q4_0 не помещается или
+                // backend не поддерживает этот файл на конкретной ABI.
+                val fallbacks = listOf("qwen25-05b-q40", "qwen25-05b-q2k")
+                    .mapNotNull(ModelCatalog::byId)
+                    .filter { it.id != spec.id }
+                for (compact in fallbacks) {
+                    val fallbackResult = runCatching { localRuntime.initialize(compact) }
+                    if (fallbackResult.isSuccess) break
+                    android.util.Log.w(
+                        "ChatViewModel",
+                        "Fallback ${compact.id} не поднялся: ${fallbackResult.exceptionOrNull()?.message}"
+                    )
                 }
             }
     }
