@@ -170,31 +170,123 @@ MNN/llama.cpp, INT4/INT8, mmap, ограничение контекста, KV-ca
 
 ## 🇬🇧 English
 
-**Nova** is a native Android client (Kotlin + Jetpack Compose) with a local-only AI layer.
+**Nova** is a native Android chat client (Kotlin + Jetpack Compose) for talking to language models.
+It runs entirely on the device: messages are never sent to third-party AI providers, and external
+AI keys and OpenAI-compatible servers are disabled.
 
-Features: local inference, Room-backed conversation history, dark/light/system theme, voice input,
-Markdown rendering, encrypted local storage, GitHub-Releases auto-update, and CI that
-builds a debug APK on every push plus a signed release on `v*` tags. Nova can also create or update a
-single file in a GitHub repository as a commit using a user-provided fine-grained token stored in
-Android encrypted preferences. The code editor can be prefilled from the latest assistant reply for review before publishing.
+### Features
 
-The repository also contains an experimental PyTorch PROTEUS dynamic-LoRA training package at
-`training/proteus/`. It is not currently wired into Android inference; see [`docs/proteus.md`](docs/proteus.md).
+- 💬 **Streaming chat**: replies appear as they are generated (local token streaming, no network)
+- 🧠 **Own AI layer**: local answers with no network, sign-up or API key
+- 🤖 **Bundled model**: Qwen2.5-1.5B Q4_K_M GGUF (~1 GB) runs on-device via llama.cpp
+- 🧪 **PROTEUS (experiment)**: PyTorch routing module with dynamic LoRA patches; not yet wired into Android inference
+- 🗂 **Conversation history** in Room: chat list, switching, deletion
+- 🎨 **Dark / light / system theme** (DataStore)
+- 🎤 **Voice input** via `RecognizerIntent` (ru-RU)
+- 📝 **Markdown** in model replies (Markwon)
+- 📦 **Local models**: import GGUF files into app-internal storage
+- 🐙 **GitHub**: connect a fine-grained token and create/update a file as a single commit via the GitHub API
+- 🧰 **Message actions** (long press): copy, select text, retry, like / dislike, read aloud (TTS), share, "cost per round" (token estimate and response time)
+- 🔌 **Connectors panel**: "Add connectors" / "Manage connectors" and a connector list; GitHub is really connected, the rest are marked unavailable in the offline build
+- 🔄 **Auto-update** from GitHub Releases (check on launch, APK download, install)
+- 🤖 **CI/CD**: debug APK on every push/PR, signed release on `v*` tags
+
+### Stack
+
+| Layer | Technologies |
+| --- | --- |
+| Language / UI | Kotlin 2.5.0 (built-in Kotlin in AGP), Jetpack Compose, Material 3 |
+| Build | Gradle wrapper 9.9.4, AGP 9.5.3, JDK 17, `compileSdk 37`, `minSdk 26`, `targetSdk 35` |
+| Network | Not used for AI inference; internet is needed only for optional GitHub features |
+| GitHub | GitHub REST API, fine-grained token in EncryptedSharedPreferences |
+| Storage | Room 2.8.5 (KSP), DataStore Preferences, EncryptedSharedPreferences |
+| Markup | Markwon 4.6 |
+
+### Build
 
 ```bash
 git clone https://github.com/Alexkkkkk/Nova.git
 cd Nova
-./gradlew assembleDebug   # requires JDK 17 + Android SDK 37
+git submodule update --init   # one-time, pulls llama.cpp
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Nova runs fully on-device: external AI providers (Base URL, API key, OpenAI-compatible servers)
-have been removed from the app. On-device inference runs a bundled Qwen2.5-1.5B Q4_K_M GGUF model
-(~1 GB, `nova-model.gguf`) through llama.cpp — no network, no API key. It is copied from the APK
-into internal storage on first use, and the app falls back to the deterministic `LocalAiEngine`
-(templates + regex) if the model fails to load. Initialize the llama.cpp submodule before building
-(`git submodule update --init`, then `./gradlew assembleDebug`) — see the «Сборка» / Build section
-above. Building requires JDK 17 and Android SDK Platform 37; CI runs Python and Android unit
-tests, lint, and a debug APK build before changes are accepted.
+Requires JDK 17 and Android SDK Platform 37. `local.properties` with the SDK path is created
+locally and not committed. Native llama.cpp is compiled by default (`nova.enableNative` defaults
+to `true`); force the stub build only for diagnostics with `-Pnova.enableNative=false`.
+
+### Setup and first run
+
+1. Install the APK (from [Releases](https://github.com/Alexkkkkk/Nova/releases) or a local build).
+2. With no settings, the app works out of the box in on-device autonomous mode.
+3. The release APK bundles a Qwen2.5-1.5B Q4_K_M GGUF model (~1 GB, `nova-model.gguf`). It is copied
+   into internal storage on first use and runs through `LlamaCppEngine` with no network.
+4. For a different local model, open **Settings → Own AI layer → Import GGUF model**.
+5. If the model fails to load, the reason is shown in the UI and the engine safely falls back to the
+   deterministic `LocalAiEngine` (templates + regex). For devices with less than 4 GB of RAM, a
+   compact Qwen2.5-0.5B Q2_K remains available in the model catalog.
+
+> ⚠️ External AI providers have been removed from the app. AI inference runs only locally.
+
+### Pushing code to GitHub
+
+Open **Settings (gear) → GitHub · connect and push code** and add a fine-grained personal access
+token scoped to the target repository with the **Contents: Read and write** permission — write is
+required because Nova creates file commits itself; grant no other permissions. Nova verifies the
+token, stores it in Android encrypted preferences and talks directly to `api.github.com`. Specify
+`owner/repo`, an optional branch, path, commit message and file contents; the app shows a
+confirmation before pushing. You can create a new file or update an existing one. The editor can
+be prefilled with Nova's latest reply (a single fenced code block is extracted automatically) for
+review before publishing. Nova's limit is 1 MiB per file per commit. The token can be disconnected
+and deleted from the app's storage. Details and limitations: [`docs/github-integration.md`](docs/github-integration.md).
+
+### Training your own model
+
+The [`training/`](training/) directory holds a fully local training stack: a byte-level tokenizer,
+a decoder-only Transformer with RoPE, RMSNorm and SwiGLU, training on your own corpus,
+checkpointing and KV-cache generation. It downloads no prebuilt models and uses no external API
+keys or AI services.
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r training/requirements.txt
+python -m training.train --data data.txt --steps 1000 --out checkpoints/nova.pt
+python -m training.generate --checkpoint checkpoints/nova.pt --prompt "Nova, "
+```
+
+Details: [`training/README.md`](training/README.md). Practical options for running on a phone —
+MNN / llama.cpp, INT4 / INT8, mmap, context limits, KV-cache and chunked loading — are covered in
+[`docs/mobile-inference.md`](docs/mobile-inference.md). The experimental SeedLM generative-weights
+idea is described in [`docs/seedlm.md`](docs/seedlm.md) (a research hypothesis, not a ready
+replacement for llama.cpp / MNN). The PROTEUS experiment and its limits are described in
+[`docs/proteus.md`](docs/proteus.md) and [`training/proteus/README.md`](training/proteus/README.md).
+
+### CI and releases
+
+- **CI** (`.github/workflows/ci.yml`) — Python `pytest` (including PROTEUS and training), Android
+  `testDebugUnitTest`, blocking lint and `assembleDebug`; the APK and lint report are uploaded as artifacts.
+- **Auto-merge** (`.github/workflows/dependabot-automerge.yml`) — regular non-draft PRs from this
+  repository are squash-merged only after both CI jobs pass for the same commit; fork PRs stay manual.
+- **Release** (`.github/workflows/release.yml`) — `v*` tags only: verifies the commit belongs to
+  `main`, the tag matches `versionName` and `versionCode` grows, re-runs tests and lint, builds a
+  signed APK plus SHA-256 and publishes a GitHub Release.
+- Version bump: set `versionName` exactly to the `MAJOR.MINOR.PATCH` format of the tag and increase
+  `versionCode` above all previous releases; after merging to `main`:
+  ```bash
+  git tag vX.Y.Z && git push origin vX.Y.Z
+  ```
+
+The signed release requires repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+`KEY_PASSWORD`. Release and debug builds are signed with different keys: the release key exists only
+in CI secrets, while debug builds use the standard Android debug keystore (`~/.android/debug.keystore`).
+This isolates release signing from debug-environment compromise; a release APK update over an older
+version is signed with the release key.
+
+### Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and submit changes, and
+[SECURITY.md](SECURITY.md) for how to report a vulnerability and handle keys.
 
 ---
 
