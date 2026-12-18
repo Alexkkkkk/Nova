@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "/tmp/corpus.jsonl",
+  "corpus": "/tmp/nova-corpus.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 203,
+  "dialogues": 222,
   "sources": [
     {
       "source": "README.md",
@@ -35,6 +35,11 @@
       "source": "ai-local/README.md",
       "sha256": "5c6c9ee3dffc3a157b94f59b25d37b41e9c959def21bf7d735fef454a9d7177e",
       "chars": 1670
+    },
+    {
+      "source": "docs/ai-memory-quality-research.md",
+      "sha256": "cdc607af9d4628bc0b8eb483f1302e50af0808d57844cdb0f7226d0a25cfde70",
+      "chars": 3624
     },
     {
       "source": "docs/code-review.md",
@@ -65,6 +70,11 @@
       "source": "docs/local-ai-unified.md",
       "sha256": "c36bcbdb80713b4ba23ea3146701f088068fd069620a79a75a78ea291bb90ad2",
       "chars": 3003
+    },
+    {
+      "source": "docs/memory-budget-model.md",
+      "sha256": "4a9ac257ba14977155d091e7b143d1ef9b5272930d17e3242ea7c10c4957ae99",
+      "chars": 3604
     },
     {
       "source": "docs/memory-research-qwen15b-1.5gb.md",
