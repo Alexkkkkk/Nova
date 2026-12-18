@@ -9,6 +9,7 @@ import com.nova.app.ai.LlamaCppEngine
 import com.nova.app.ai.LocalAiEngine
 import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.LocalModelRuntime
+import com.nova.app.ai.ModelCatalog
 import com.nova.app.ai.ModelSpec
 import com.nova.app.ai.PromptBudget
 import com.nova.app.ai.RuntimeSnapshot
@@ -125,8 +126,29 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Синхронизируем встроенную модель с настройками сразу при запуске приложения,
         // а не только после первого сообщения. Так UI и ChatViewModel видят один и тот
-        // же локальный AI-слой с самого начала.
-        viewModelScope.launch { ensureBundledModel() }
+        // же локальный AI-слой с самого начала. Рантайм также поднимается автоматически:
+        // от пользователя не требуется ничего настраивать вручную.
+        viewModelScope.launch {
+            ensureBundledModel()
+            autoStartBundledRuntime()
+        }
+    }
+
+    /**
+     * Автоматический запуск локального рантайма на встроенной Qwen2.5-1.5B при старте
+     * приложения. Если модель не загружается (мало памяти, не та архитектура и т.п.),
+     * ошибка тихо логируется, а чат продолжает работать на fallback-движке — то же
+     * поведение, что и при обычной отправке сообщения без поднятого рантайма.
+     */
+    private suspend fun autoStartBundledRuntime() {
+        if (localRuntime.isReady()) return
+        val bundledPath = File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
+        if (settings.localModelPath != bundledPath) return
+        val spec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
+        runCatching { localRuntime.initialize(spec) }
+            .onFailure {
+                android.util.Log.w("ChatViewModel", "Автозапуск встроенной модели не удался: ${it.message}")
+            }
     }
 
     private suspend fun ensureBundledModel() {
