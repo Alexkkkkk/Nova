@@ -18,7 +18,7 @@ Nova is a local-only Android application with its own on-device AI layer.
 
 ### Возможности
 
-- 💬 **Стриминговый чат** (SSE): ответ печатается по мере генерации
+- 💬 **Стриминговый чат**: ответ печатается по мере генерации (локальный поток токенов, без сети)
 - 🧠 **Собственный AI-слой**: локальные ответы без сети, регистрации и API-ключа
 - 🧪 **PROTEUS (эксперимент)**: PyTorch-модуль маршрутизации и динамических LoRA-патчей; пока не подключён к Android-инференсу
 - 🗂 **История диалогов** в Room: список чатов, переключение, удаление
@@ -183,12 +183,15 @@ The repository also contains an experimental PyTorch PROTEUS dynamic-LoRA traini
 ```bash
 git clone https://github.com/Alexkkkkk/Nova.git
 cd Nova
-./gradlew assembleDebug   # requires JDK 17 + Android SDK 35
+./gradlew assembleDebug   # requires JDK 17 + Android SDK 37
 ```
 
-Configure the provider in the app's settings (Base URL, API key, model). The key is stored on-device
-only and is never committed. Building requires JDK 17 and Android SDK Platform 37; CI runs Python
-and Android unit tests, lint, and a debug APK build before changes are accepted.
+Nova работает только локально: внешние AI-провайдеры (Base URL, API key, OpenAI-совместимые
+серверы) удалены из приложения. Для настоящего инференса инициализируйте сабмодул llama.cpp —
+см. раздел «Сборка» в русской части выше (`git submodule update --init`, затем
+`./gradlew assembleDebug -Pnova.enableNative=true`). Building requires JDK 17 and Android SDK
+Platform 37; CI runs Python and Android unit tests, lint, and a debug APK build before changes
+are accepted.
 
 ---
 

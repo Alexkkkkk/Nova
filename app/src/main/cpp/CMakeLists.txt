@@ -29,6 +29,18 @@ if(EXISTS "${NOVA_LLAMACPP_DIR}/CMakeLists.txt")
     set(LLAMA_NATIVE OFF CACHE BOOL "" FORCE)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 
+    if(ANDROID)
+        # NDK не поставляет libomp — без этого кросс-сборка падает на этапе линковки.
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+        # llamafile (tinyBLAS) не поддерживает Android — отключаем во время кросс-компиляции.
+        set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+        if(ANDROID_ABI STREQUAL "arm64-v8a")
+            # Оптимизированные ядра Arm для Snapdragon/Exynos (i8mm, sve не форсируем —
+            # базовый уровень инструкций определяет NDK, а не -march=armv8.7a).
+            set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+        endif()
+    endif()
+
     add_subdirectory(${NOVA_LLAMACPP_DIR} ${CMAKE_CURRENT_BINARY_DIR}/llama.cpp EXCLUDE_FROM_ALL)
 
     target_compile_definitions(nova_llamacpp PRIVATE NOVA_WITH_LLAMACPP=1)
