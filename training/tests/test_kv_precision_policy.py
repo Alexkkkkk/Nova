@@ -1,6 +1,6 @@
 import pytest
 
-from training.kv_precision_policy import KVPrecision, plan_kv_precision
+from training.kv_precision_policy import KVPrecision, plan_kv_precision, plan_to_dict
 
 
 PRECISIONS = (
@@ -59,3 +59,18 @@ def test_invalid_importance_is_rejected():
             budget_bytes=10000,
             precisions=PRECISIONS,
         )
+
+
+def test_json_export_has_stable_runtime_fields():
+    plan = plan_kv_precision(
+        importances=[0.2, 0.8],
+        context_tokens=128,
+        kv_heads=2,
+        head_dim=8,
+        budget_bytes=4096,
+        precisions=PRECISIONS,
+    )
+    payload = plan_to_dict(plan)
+    assert payload["fits"] is True
+    assert payload["total_bytes"] == plan.total_bytes
+    assert payload["layers"][1]["precision"]["k_bits"] in {2, 4, 8}

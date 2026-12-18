@@ -8,6 +8,8 @@ optimizes the storage budget and never pretends that quantization is lossless.
 """
 from __future__ import annotations
 
+import argparse
+import json
 from dataclasses import dataclass
 
 
@@ -40,6 +42,29 @@ class KVPlan:
     @property
     def fits(self) -> bool:
         return self.total_bytes <= self.budget_bytes
+
+
+def plan_to_dict(plan: KVPlan) -> dict[str, object]:
+    """Serialize a plan into a stable, runtime-friendly JSON structure."""
+    return {
+        "budget_bytes": plan.budget_bytes,
+        "total_bytes": plan.total_bytes,
+        "fits": plan.fits,
+        "layers": [
+            {
+                "layer": item.layer,
+                "importance": item.importance,
+                "bytes": item.bytes,
+                "precision": {
+                    "name": item.precision.name,
+                    "k_bits": item.precision.k_bits,
+                    "v_bits": item.precision.v_bits,
+                    "metadata_bytes_per_token": item.precision.metadata_bytes_per_token,
+                },
+            }
+            for item in plan.layers
+        ],
+    }
 
 
 def _layer_bytes(
@@ -127,3 +152,28 @@ def plan_kv_precision(
         for layer in range(len(importances))
     )
     return KVPlan(layers=layers, budget_bytes=budget_bytes, total_bytes=total)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--importances", required=True, help="comma-separated non-negative layer scores")
+    parser.add_argument("--context", type=int, required=True)
+    parser.add_argument("--kv-heads", type=int, required=True)
+    parser.add_argument("--head-dim", type=int, required=True)
+    parser.add_argument("--budget-bytes", type=int, required=True)
+    parser.add_argument("--minimum", default="q2_asymmetric")
+    args = parser.parse_args()
+    importances = [float(value.strip()) for value in args.importances.split(",") if value.strip()]
+    plan = plan_kv_precision(
+        importances=importances,
+        context_tokens=args.context,
+        kv_heads=args.kv_heads,
+        head_dim=args.head_dim,
+        budget_bytes=args.budget_bytes,
+        minimum_precision=args.minimum,
+    )
+    print(json.dumps(plan_to_dict(plan), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
