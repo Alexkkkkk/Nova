@@ -33,7 +33,10 @@ import java.util.concurrent.TimeUnit
 object AutoUpdater {
     private const val REPO = "Alexkkkkk/Nova"
     private const val API_URL = "https://api.github.com/repos/$REPO/releases/latest"
-    private const val MAX_APK_SIZE_BYTES = 100L * 1024L * 1024L
+    // Nova содержит встроенную GGUF-модель и поэтому заметно больше обычного
+    // APK. Лимит должен быть выше текущего релизного файла (~572 МБ), иначе
+    // обновление находится, но загрузка искусственно отменяется.
+    private const val MAX_APK_SIZE_BYTES = 750L * 1024L * 1024L
     private const val INSTALL_PREFS = "nova_update_install"
     private const val KEY_EXPECTED_SESSION = "expected_session"
     private const val KEY_RESULT_SESSION = "result_session"
@@ -187,6 +190,13 @@ object AutoUpdater {
         val temporaryFile = File(directory, "Nova-$safeVersion.apk.part")
         val targetFile = File(directory, "Nova-$safeVersion.apk")
         temporaryFile.delete()
+        val requiredSpace = (info.apkSizeBytes ?: 0L) * 2L + 100L * 1024L * 1024L
+        if (requiredSpace > 0L && directory.usableSpace < requiredSpace) {
+            throw IOException(
+                "Недостаточно свободного места для обновления: нужно около " +
+                    "${requiredSpace / (1024L * 1024L)} МБ"
+            )
+        }
         var completed = false
         val request = Request.Builder()
             .url(info.apkUrl)
