@@ -146,8 +146,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (settings.localModelPath != bundledPath) return
         val spec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
         runCatching { localRuntime.initialize(spec) }
-            .onFailure {
-                android.util.Log.w("ChatViewModel", "Автозапуск встроенной модели не удался: ${it.message}")
+            .onFailure { firstError ->
+                android.util.Log.w("ChatViewModel", "Автозапуск встроенной модели не удался: ${firstError.message}")
+                // На устройствах с малой памятью автоматически переходим на компактную
+                // Qwen2.5-0.5B Q2_K, чтобы автономный слой всё равно поднялся.
+                val compact = ModelCatalog.byId("qwen25-05b-q2k")
+                if (compact != null && compact.id != spec.id) {
+                    runCatching { localRuntime.initialize(compact) }
+                        .onFailure {
+                            android.util.Log.w("ChatViewModel", "Компактная модель тоже не поднялась: ${it.message}")
+                        }
+                }
             }
     }
 

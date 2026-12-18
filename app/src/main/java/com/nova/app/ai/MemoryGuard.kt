@@ -4,7 +4,9 @@ import android.app.ActivityManager
 import android.content.Context
 
 data class MemoryBudget(val modelBytes: Long, val kvBytes: Long, val overheadBytes: Long = 500_000_000L) {
-    val requiredBytes: Long get() = modelBytes + kvBytes + overheadBytes
+    /** Веса отображаются через mmap и вытесняются под давлением памяти,
+     *  поэтому в жёсткий бюджет идёт только резидентная часть модели. */
+    val requiredBytes: Long get() = modelBytes * 3 / 5 + kvBytes + overheadBytes
 }
 
 data class MemoryDecision(
@@ -15,8 +17,12 @@ data class MemoryDecision(
 )
 
 object MemoryGuard {
+    /** Реальный контекст инференса ограничен ThermalScheduler (1024–2048);
+     *  полный contextLength модели в бюджет памяти не закладывается. */
+    const val MAX_BUDGET_CONTEXT_TOKENS = 4096
+
     fun budget(spec: ModelSpec, contextTokens: Int): MemoryBudget =
-        MemoryBudget(spec.sizeBytes, spec.kvBytes(contextTokens))
+        MemoryBudget(spec.sizeBytes, spec.kvBytes(contextTokens.coerceAtMost(MAX_BUDGET_CONTEXT_TOKENS)))
 
     fun decide(availableBytes: Long, budget: MemoryBudget): MemoryDecision {
         val availableMb = availableBytes / 1_000_000
