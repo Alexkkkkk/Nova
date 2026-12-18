@@ -221,7 +221,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
-                settings.localModelPath = File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
+                val modelPath = if (spec.id == "qwen25-05b-q2k") {
+                    File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
+                } else {
+                    File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
+                }
+                settings.localModelPath = modelPath
                 _localModelPath.value = settings.localModelPath
             }.onFailure { error ->
                 _error.value = error.message ?: "Не удалось загрузить модель"

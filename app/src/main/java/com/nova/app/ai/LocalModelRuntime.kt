@@ -58,8 +58,19 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     suspend fun initialize(spec: ModelSpec) = withContext(Dispatchers.IO) {
         try {
             _state.value = LocalAiState.Downloading(0f)
-            val file = if (manager.isDownloaded(spec)) manager.modelFile(spec)
-            else manager.download(spec) { _state.value = LocalAiState.Downloading(it) }
+            val bundled = File(context.filesDir, "models/nova-model.gguf")
+            // Релизный APK уже содержит Q2_K GGUF. Не скачиваем вторую копию
+            // и не требуем интернет для первого запуска автономного слоя.
+            val file = if (spec.id == "qwen25-05b-q2k" && bundled.isFile &&
+                bundled.length() == spec.sizeBytes
+            ) {
+                _state.value = LocalAiState.Downloading(1f)
+                bundled
+            } else if (manager.isDownloaded(spec)) {
+                manager.modelFile(spec)
+            } else {
+                manager.download(spec) { _state.value = LocalAiState.Downloading(it) }
+            }
 
             val thermal = ThermalScheduler(context).current()
             val memory = MemoryGuard.decide(context, spec, thermal.contextTokens)
@@ -68,8 +79,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
-            val ok = engine.loadFile(file.absolutePath, spec.toLocalSpec(), useGpu = true)
-            if (!ok) error("Рантайм не запустился: проверьте ABI и свободную память")
+            val ok = engine.loadFile(file.absolutePath, spec.toLocalSpec(), useGpu = false)
+            if (!ok) {
+                error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
+            }
 
             current = spec
             _snapshot.value = RuntimeSnapshot(

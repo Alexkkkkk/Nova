@@ -43,10 +43,13 @@ data class ModelSpec(
 
 object ModelCatalog {
     val models: List<ModelSpec> = listOf(
-        ModelSpec("qwen25-05b-q4km-imatrix", "Qwen2.5 0.5B Q4_K_M imatrix (рекомендуется)",
-            "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
-            397_808_192L, 32_768, 1536, 24, 2, 64),
+        // Этот же Q2_K-файл скачивается scripts/prepare_local_model.sh и
+        // вкладывается в release APK как assets/nova-model.gguf. Профиль обязан
+        // совпадать с реальным GGUF: ModelManager проверяет размер побайтно.
+        ModelSpec("qwen25-05b-q2k", "Qwen2.5 0.5B Q2_K (встроенная, рекомендуется)",
+            "qwen2.5-0.5b-instruct-q2_k.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf",
+            415_182_688L, 8_192, 1024, 24, 2, 64, "q2_k"),
         ModelSpec("qwen25-05b-q40", "Qwen2.5 0.5B Q4_0 (компактная)",
             "qwen2.5-0.5b-instruct-q4_0.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf",

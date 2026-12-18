@@ -19,6 +19,10 @@ class UnifiedEngine(
     private var litert: LiteRtEngine? = null
     private var active: ModelSpec? = null
 
+    /** Последняя причина отказа загрузки, пригодная для UI и CrashReporter. */
+    var lastLoadError: String? = null
+        private set
+
     val current: ModelSpec? get() = active
 
     /** Что реально крутится: "LiteRT-LM (GPU)", "LiteRT-LM (CPU)", "Llamatik", null. */
@@ -38,9 +42,13 @@ class UnifiedEngine(
 
     /** Загружает модель по абсолютному пути (в том числе импортированный GGUF). */
     suspend fun loadFile(path: String, spec: ModelSpec, useGpu: Boolean = true): Boolean {
+        lastLoadError = null
         closeActive()
         val file = File(path)
-        if (!file.isFile) return false
+        if (!file.isFile) {
+            lastLoadError = "Файл модели не найден: $path"
+            return false
+        }
 
         return when (spec.engineType) {
             EngineType.LLAMATIK -> {
@@ -51,6 +59,10 @@ class UnifiedEngine(
                     kvBytes = spec.kvBytes(minOf(spec.contextLength, thermal.contextTokens)),
                     quantIsRepackEligible = MemoryGuard.isRepackEligible(spec.quantName)
                 )
+                if (repack.requiredMb > repack.availableMb) {
+                    lastLoadError = "Недостаточно RAM для GGUF: требуется около ${repack.requiredMb} МБ, доступно ${repack.availableMb} МБ"
+                    return false
+                }
                 val engine = LlamatikEngine()
                 val ok = engine.load(
                     modelPath = path,
@@ -64,13 +76,25 @@ class UnifiedEngine(
                         enableMtp = repack.allowRepack
                     )
                 )
-                if (ok) { llamatik = engine; active = spec } else engine.close()
+                if (ok) {
+                    llamatik = engine
+                    active = spec
+                } else {
+                    lastLoadError = "Llamatik не смог загрузить GGUF (ABI/native или недостаточно RAM)"
+                    engine.close()
+                }
                 ok
             }
             EngineType.LITERT -> {
                 val engine = LiteRtEngine(systemPrompt)
                 val ok = engine.load(path, useGpu = useGpu)
-                if (ok) { litert = engine; active = spec } else engine.close()
+                if (ok) {
+                    litert = engine
+                    active = spec
+                } else {
+                    lastLoadError = "LiteRT-LM не смог открыть модель: GPU и CPU backend недоступны или не хватает RAM"
+                    engine.close()
+                }
                 ok
             }
         }
