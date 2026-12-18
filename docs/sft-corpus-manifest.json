@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 162,
+  "dialogues": 172,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "49ad8b26af508d6dc3352d69f14ce4b0ecf1b8291e882101a40dd66915f95bfc",
-      "chars": 17722
+      "sha256": "e9d3faf2d79c13046fd1b8aed55d5d8dfa5dad9e5a6d8b8cf4a6e86c681219f6",
+      "chars": 18380
     },
     {
       "source": "CONTRIBUTING.md",
@@ -40,6 +40,11 @@
       "source": "docs/code-review.md",
       "sha256": "bfe6b698b15e5d88d5d21add52da41aee09ee199266aaac6425fa22be047d38d",
       "chars": 13464
+    },
+    {
+      "source": "docs/device-testing.md",
+      "sha256": "60775af2ff2cb168f97378bdc716e06892bb78379b292ebea37bbe9da6cd8208",
+      "chars": 3172
     },
     {
       "source": "docs/github-integration.md",
