@@ -41,15 +41,6 @@ class KVPlan:
     def fits(self) -> bool:
         return self.total_bytes <= self.budget_bytes
 
-    @property
-    def compression_ratio(self) -> float:
-        dense_bits = sum(layer.precision.k_bits + layer.precision.v_bits for layer in self.layers)
-        if not self.layers or self.total_bytes == 0:
-            return 0.0
-        # The caller can compare this with a dense fp16 baseline separately;
-        # this ratio is intentionally limited to a safe nonzero indicator.
-        return dense_bits / self.total_bytes
-
 
 def _layer_bytes(
     *,
