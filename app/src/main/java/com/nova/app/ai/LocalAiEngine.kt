@@ -94,7 +94,7 @@ class LocalAiEngine : AiEngine {
             "1. Подготовьте корпус текста в файле data.txt (UTF-8, только текст, на который у вас есть права).\n" +
             "2. Учебная модель: python -m training.train --data data.txt --steps 1000 --out checkpoints/nova.pt\n" +
             "   (продолжить обучение: добавить --resume checkpoints/nova.pt; осмысленное обучение требует GPU).\n" +
-            "3. Для настоящего чата в приложении дообучите Qwen2.5-0.5B: " +
+            "3. Для настоящего чата в приложении дообучите Qwen2.5 (например, 1.5B): " +
             "python -m training.finetune_qwen --data data.txt --out qwen-nova-lora,\n" +
             "   затем сконвертируйте чекпоинт в GGUF через llama.cpp (convert_hf_to_gguf.py + llama-quantize).\n" +
             "4. В приложении: Настройки → Собственный AI-слой → Импортировать GGUF-модель.\n\n" +

@@ -223,7 +223,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
-                val modelPath = if (spec.id == "qwen25-05b-q2k") {
+                val modelPath = if (spec.id == "qwen25-15b-q4km") {
                     File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
                 } else {
                     File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath

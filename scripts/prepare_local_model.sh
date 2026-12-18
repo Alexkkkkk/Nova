@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MODEL_NAME="qwen2.5-0.5b-instruct-q2_k.gguf"
-MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/${MODEL_NAME}?download=true"
-MODEL_SHA256="9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8"
+MODEL_NAME="Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+MODEL_URL="https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/${MODEL_NAME}"
+MODEL_SHA256="1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
 TARGET_DIR="${1:-app/src/main/assets}"
 TARGET="${TARGET_DIR}/nova-model.gguf"
 

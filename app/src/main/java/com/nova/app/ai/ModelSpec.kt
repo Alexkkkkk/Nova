@@ -43,10 +43,14 @@ data class ModelSpec(
 
 object ModelCatalog {
     val models: List<ModelSpec> = listOf(
-        // Этот же Q2_K-файл скачивается scripts/prepare_local_model.sh и
+        // Этот же Q4_K_M-файл скачивается scripts/prepare_local_model.sh и
         // вкладывается в release APK как assets/nova-model.gguf. Профиль обязан
         // совпадать с реальным GGUF: ModelManager проверяет размер побайтно.
-        ModelSpec("qwen25-05b-q2k", "Qwen2.5 0.5B Q2_K (встроенная, рекомендуется)",
+        ModelSpec("qwen25-15b-q4km", "Qwen2.5 1.5B Q4_K_M (встроенная, рекомендуется)",
+            "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            986_048_768L, 32_768, 2048, 28, 2, 128, "q4_k_m"),
+        ModelSpec("qwen25-05b-q2k", "Qwen2.5 0.5B Q2_K (компактная, для слабых устройств)",
             "qwen2.5-0.5b-instruct-q2_k.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf",
             415_182_688L, 8_192, 1024, 24, 2, 64, "q2_k"),

@@ -59,9 +59,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         try {
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
-            // Релизный APK уже содержит Q2_K GGUF. Не скачиваем вторую копию
+            // Релизный APK уже содержит Qwen2.5-1.5B Q4_K_M. Не скачиваем вторую копию
             // и не требуем интернет для первого запуска автономного слоя.
-            val file = if (spec.id == "qwen25-05b-q2k" && bundled.isFile &&
+            val file = if (spec.id == "qwen25-15b-q4km" && bundled.isFile &&
                 bundled.length() == spec.sizeBytes
             ) {
                 _state.value = LocalAiState.Downloading(1f)
