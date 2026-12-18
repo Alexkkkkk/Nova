@@ -4,9 +4,9 @@ from training.kv_precision_policy import KVPrecision, plan_kv_precision, plan_to
 
 
 PRECISIONS = (
-    KVPrecision("q2_asymmetric", 2, 2),
-    KVPrecision("q4_asymmetric", 4, 4),
-    KVPrecision("q8_asymmetric", 8, 8),
+    KVPrecision("q2_k_q2_v", 2, 2),
+    KVPrecision("q4_k_q2_v", 4, 2),
+    KVPrecision("q4_k_q4_v", 4, 4),
 )
 
 
@@ -18,10 +18,10 @@ def test_minimum_layout_fits_and_high_importance_layer_gets_upgrade():
         head_dim=8,
         precisions=PRECISIONS,
     )
-    minimum = plan_kv_precision(**kwargs, budget_bytes=4096)
+    minimum = plan_kv_precision(**kwargs, budget_bytes=3584)
     assert minimum.fits
-    assert minimum.layers[1].precision.name == "q4_asymmetric"
-    assert minimum.layers[0].precision.name == "q2_asymmetric"
+    assert minimum.layers[1].precision.name == "q4_k_q2_v"
+    assert minimum.layers[0].precision.name == "q2_k_q2_v"
 
 
 def test_planner_never_exceeds_budget():
@@ -74,3 +74,15 @@ def test_json_export_has_stable_runtime_fields():
     assert payload["fits"] is True
     assert payload["total_bytes"] == plan.total_bytes
     assert payload["layers"][1]["precision"]["k_bits"] in {2, 4, 8}
+
+
+def test_default_profile_can_assign_different_k_and_v_bits():
+    plan = plan_kv_precision(
+        importances=[0.1, 1.0],
+        context_tokens=128,
+        kv_heads=2,
+        head_dim=8,
+        budget_bytes=3072,
+    )
+    selected = plan.layers[1].precision
+    assert selected.k_bits != selected.v_bits

@@ -88,11 +88,14 @@ def plan_kv_precision(
     head_dim: int,
     budget_bytes: int,
     precisions: tuple[KVPrecision, ...] = (
-        KVPrecision("q2_asymmetric", 2, 2, 0.0),
-        KVPrecision("q4_asymmetric", 4, 4, 0.0),
-        KVPrecision("q8_asymmetric", 8, 8, 0.0),
+        KVPrecision("q2_k_q2_v", 2, 2, 0.0),
+        KVPrecision("q2_k_q4_v", 2, 4, 0.0),
+        KVPrecision("q4_k_q2_v", 4, 2, 0.0),
+        KVPrecision("q4_k_q4_v", 4, 4, 0.0),
+        KVPrecision("q8_k_q4_v", 8, 4, 0.0),
+        KVPrecision("q8_k_q8_v", 8, 8, 0.0),
     ),
-    minimum_precision: str = "q2_asymmetric",
+    minimum_precision: str = "q2_k_q2_v",
 ) -> KVPlan:
     """Allocate precision upgrades to the most important layers first.
 
@@ -161,7 +164,7 @@ def main() -> None:
     parser.add_argument("--kv-heads", type=int, required=True)
     parser.add_argument("--head-dim", type=int, required=True)
     parser.add_argument("--budget-bytes", type=int, required=True)
-    parser.add_argument("--minimum", default="q2_asymmetric")
+    parser.add_argument("--minimum", default="q2_k_q2_v")
     args = parser.parse_args()
     importances = [float(value.strip()) for value in args.importances.split(",") if value.strip()]
     plan = plan_kv_precision(
