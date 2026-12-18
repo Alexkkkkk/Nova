@@ -17,8 +17,9 @@ import java.io.File
  * Причина последнего отката доступна через [lastFallbackReason], а полная сводка — [describe].
  * Приложение никогда не падает из-за отсутствия библиотеки или модели.
  *
- * Нативная часть находится в `app/src/main/cpp/` и включается только с
- * `-Pnova.enableNative=true` (см. `docs/llamacpp-engine.md`).
+ * Нативная часть находится в `app/src/main/cpp/` и собирается по умолчанию
+ * (`nova.enableNative=true`); stub-режим включается только явно через
+ * `-Pnova.enableNative=false` (см. `docs/llamacpp-engine.md`).
  */
 class LlamaCppEngine(
     private val modelPath: String?,

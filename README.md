@@ -33,7 +33,7 @@ Nova is a local-only Android application with its own on-device AI layer.
 - 📦 **Локальные модели**: импорт GGUF во внутреннее хранилище приложения
 - 🐙 **GitHub**: подключение fine-grained token и создание/обновление файла отдельным commit через GitHub API
 - 🧰 **Действия над сообщением** (долгое нажатие): копировать, выбрать текст, повторить, нравится / не нравится, читать вслух (TTS), поделиться, «расход за этот раунд» (оценка токенов и время ответа)
-- 🔌 **Панель Connectors**: «Add connectors» / «Manage connectors» и список коннекторов; реально подключён GitHub, остальные помечены как недоступные в офлайн-сборке
+- 🔌 **Панель Connectors**: «Add connectors» / «Manage connectors» и список коннекторов; реально подключены GitHub и Google Colab (внешняя ссылка), остальные помечены как недоступные в офлайн-сборке
 - 🔄 **Автообновление** из GitHub Releases (проверка при запуске, скачивание APK, установка)
 - 🤖 **CI/CD**: сборка debug-APK на каждый push/PR, подписанный релиз по тегу `v*`
 
@@ -112,6 +112,13 @@ git submodule update --init   # однократно, подтягивает lla
 
 Нативный llama.cpp включён в обычную сборку APK (`nova.enableNative` по умолчанию `true`).
 Stub-режим можно включить только явно через `-Pnova.enableNative=false` для служебной диагностики.
+
+### Проверка на устройствах
+
+Чек-лист приёмки на реальных устройствах (RAM-бюджеты, fallback-поведение,
+шаблон баг-репорта) — [docs/device-testing.md](docs/device-testing.md).
+CI собирает APK и прогоняет JVM/pytest-тесты, но ручную проверку на
+конкретном устройстве он не заменяет.
 
 ### Отправка кода в GitHub
 
@@ -192,7 +199,7 @@ AI keys and OpenAI-compatible servers are disabled.
 - 📦 **Local models**: import GGUF files into app-internal storage
 - 🐙 **GitHub**: connect a fine-grained token and create/update a file as a single commit via the GitHub API
 - 🧰 **Message actions** (long press): copy, select text, retry, like / dislike, read aloud (TTS), share, "cost per round" (token estimate and response time)
-- 🔌 **Connectors panel**: "Add connectors" / "Manage connectors" and a connector list; GitHub is really connected, the rest are marked unavailable in the offline build
+- 🔌 **Connectors panel**: "Add connectors" / "Manage connectors" and a connector list; GitHub and Google Colab (external link) are really connected, the rest are marked unavailable in the offline build
 - 🔄 **Auto-update** from GitHub Releases (check on launch, APK download, install)
 - 🤖 **CI/CD**: debug APK on every push/PR, signed release on `v*` tags
 
@@ -219,6 +226,13 @@ git submodule update --init   # one-time, pulls llama.cpp
 Requires JDK 17 and Android SDK Platform 37. `local.properties` with the SDK path is created
 locally and not committed. Native llama.cpp is compiled by default (`nova.enableNative` defaults
 to `true`); force the stub build only for diagnostics with `-Pnova.enableNative=false`.
+
+### On-device testing
+
+A manual acceptance checklist for real devices (RAM budgets, fallback behavior,
+bug-report template) lives in [docs/device-testing.md](docs/device-testing.md).
+CI builds the APK and runs the JVM/pytest suites, but it cannot replace a
+hands-on check on the specific device you target.
 
 ### Setup and first run
 
