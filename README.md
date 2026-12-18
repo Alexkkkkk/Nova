@@ -98,15 +98,15 @@ Qwen2.5-1.5B Q4_K_M GGUF (~1 ГБ, файл `nova-model.gguf`), которая �
 `LocalAiEngine`. Для устройств с менее чем 4 ГБ RAM в каталоге осталась компактная
 Qwen2.5-0.5B Q2_K.
 
-Для реальной генерации llama.cpp подключается как сабмодуль и собирается так:
+Для реальной генерации llama.cpp подключён как сабмодуль (`.gitmodules`) и собирается вместе с приложением:
 
 ```bash
-git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
-./gradlew assembleDebug -Pnova.enableNative=true
+git submodule update --init   # однократно, подтягивает llama.cpp
+./gradlew assembleDebug       # нативный llama.cpp собирается по умолчанию
 ```
 
-Native llama.cpp теперь включён в обычную сборку APK. Stub-режим можно включить только явно
-через `-Pnova.enableNative=false` для служебной диагностики.
+Нативный llama.cpp включён в обычную сборку APK (`nova.enableNative` по умолчанию `true`).
+Stub-режим можно включить только явно через `-Pnova.enableNative=false` для служебной диагностики.
 
 ### Отправка кода в GitHub
 
@@ -187,12 +187,14 @@ cd Nova
 ./gradlew assembleDebug   # requires JDK 17 + Android SDK 37
 ```
 
-Nova работает только локально: внешние AI-провайдеры (Base URL, API key, OpenAI-совместимые
-серверы) удалены из приложения. Для настоящего инференса инициализируйте сабмодул llama.cpp —
-см. раздел «Сборка» в русской части выше (`git submodule update --init`, затем
-`./gradlew assembleDebug -Pnova.enableNative=true`). Building requires JDK 17 and Android SDK
-Platform 37; CI runs Python and Android unit tests, lint, and a debug APK build before changes
-are accepted.
+Nova runs fully on-device: external AI providers (Base URL, API key, OpenAI-compatible servers)
+have been removed from the app. On-device inference runs a bundled Qwen2.5-1.5B Q4_K_M GGUF model
+(~1 GB, `nova-model.gguf`) through llama.cpp — no network, no API key. It is copied from the APK
+into internal storage on first use, and the app falls back to the deterministic `LocalAiEngine`
+(templates + regex) if the model fails to load. Initialize the llama.cpp submodule before building
+(`git submodule update --init`, then `./gradlew assembleDebug`) — see the «Сборка» / Build section
+above. Building requires JDK 17 and Android SDK Platform 37; CI runs Python and Android unit
+tests, lint, and a debug APK build before changes are accepted.
 
 ---
 

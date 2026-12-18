@@ -62,7 +62,7 @@ private val localEngine: AiEngine = LlamaCppEngine(
 
 ```bash
 # 1. llama.cpp как сабмодуль (НЕ вендорится в репозиторий)
-git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
+git submodule update --init
 
 # 2. сборка с NDK
 ./gradlew assembleDebug
