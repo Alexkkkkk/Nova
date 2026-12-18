@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 176,
+  "dialogues": 203,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "deb3a3604b73e93670edeca90480bd3b5c890ffc4150ce7b3b1c63b23e849715",
-      "chars": 20643
+      "sha256": "74cd8e24fae79d3fce6d44c01b18f6ad2268fd47768134b4ca791a08ab32501c",
+      "chars": 21240
     },
     {
       "source": "CONTRIBUTING.md",
@@ -65,6 +65,11 @@
       "source": "docs/local-ai-unified.md",
       "sha256": "c36bcbdb80713b4ba23ea3146701f088068fd069620a79a75a78ea291bb90ad2",
       "chars": 3003
+    },
+    {
+      "source": "docs/memory-research-qwen15b-1.5gb.md",
+      "sha256": "37985faea142c9babc61e5be6c57ce515c61fbc42ecaba089840d9f2de5c7477",
+      "chars": 5507
     },
     {
       "source": "docs/mobile-inference.md",

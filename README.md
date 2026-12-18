@@ -120,6 +120,13 @@ Stub-режим можно включить только явно через `-P
 CI собирает APK и прогоняет JVM/pytest-тесты, но ручную проверку на
 конкретном устройстве он не заменяет.
 
+### Исследования
+
+- [Снижение потребления Qwen2.5-1.5B до ≤ 1,5 ГБ ОЗУ](docs/memory-research-qwen15b-1.5gb.md) —
+  открытая исследовательская задача: квантование весов и KV-кэша,
+  per-tensor allocation (Pollard), критерии успеха и альтернативный план
+  (SmolLM2-360M / LFM2-350M) для устройств с 1,5 ГБ RAM.
+
 ### Запуск и устранение неполадок
 
 | Сценарий | Решение |
@@ -244,6 +251,13 @@ A manual acceptance checklist for real devices (RAM budgets, fallback behavior,
 bug-report template) lives in [docs/device-testing.md](docs/device-testing.md).
 CI builds the APK and runs the JVM/pytest suites, but it cannot replace a
 hands-on check on the specific device you target.
+
+### Research
+
+- [Shrinking Qwen2.5-1.5B to fit ≤ 1.5 GB RAM](docs/memory-research-qwen15b-1.5gb.md) —
+  an open research task: weight and KV-cache quantization, per-tensor
+  allocation (Pollard), success criteria and a fallback plan
+  (SmolLM2-360M / LFM2-350M) for 1.5 GB RAM devices.
 
 ### Troubleshooting
 
