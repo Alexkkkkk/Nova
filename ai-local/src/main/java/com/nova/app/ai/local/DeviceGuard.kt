@@ -25,7 +25,9 @@ object MemoryGuard {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val available = info.availMem
-        val base = modelSizeBytes + kvBytes + OVERHEAD_BYTES
+        // Веса отображаются через mmap и вытесняются под давлением памяти:
+        // в жёсткий бюджет идёт только резидентная часть модели (3/5 размера).
+        val base = modelSizeBytes * 3 / 5 + kvBytes + OVERHEAD_BYTES
         val withRepack = base + modelSizeBytes
 
         return when {

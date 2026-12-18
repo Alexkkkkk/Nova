@@ -52,8 +52,12 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     val snapshot: StateFlow<RuntimeSnapshot> = _snapshot.asStateFlow()
     private var current: ModelSpec? = null
 
+    /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
+     *  используется, если библиотека Llamatik не поднялась. */
+    private var fallbackEngine: AiEngine? = null
+
     /** Готов ли хоть один нативный рантайм. */
-    fun isReady(): Boolean = engine.isReady
+    fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
     suspend fun initialize(spec: ModelSpec) = withContext(Dispatchers.IO) {
         try {
@@ -81,6 +85,23 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
             val ok = engine.loadFile(file.absolutePath, spec.toLocalSpec(), useGpu = false)
             if (!ok) {
+                // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
+                // он не зависит от библиотеки Llamatik и уже собран в APK.
+                val native = LlamaCppEngine(modelPath = file.absolutePath, fallback = LocalAiEngine())
+                if (native.nativeAvailable) {
+                    fallbackEngine = native
+                    current = spec
+                    _snapshot.value = RuntimeSnapshot(
+                        model = spec,
+                        memory = memory,
+                        inference = thermal,
+                        native = true,
+                        backend = "llama.cpp (JNI)"
+                    )
+                    _state.value = LocalAiState.Ready(spec)
+                    return@withContext
+                }
+                native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
 
@@ -100,18 +121,26 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     }
 
     /** Стриминг ответа по истории диалога. */
-    fun generate(messages: List<Pair<String, String>>): Flow<String> =
-        if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
+    fun generate(messages: List<Pair<String, String>>): Flow<String> {
+        val fallback = fallbackEngine
+        if (fallback != null) return flow { emit(fallback.generate(messages)) }.flowOn(Dispatchers.IO)
+        return if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
         else engine.streamChat(messages).flowOn(Dispatchers.Default)
+    }
 
-    fun generateSync(messages: List<Pair<String, String>>): String =
-        if (!engine.isReady) error("Локальная модель не инициализирована")
+    fun generateSync(messages: List<Pair<String, String>>): String {
+        val fallback = fallbackEngine
+        if (fallback != null) return fallback.generate(messages)
+        return if (!engine.isReady) error("Локальная модель не инициализирована")
         else engine.streamChat(messages).blockingCollect()
+    }
 
     fun currentModel(): ModelSpec? = current
 
     override fun close() {
         engine.close()
+        fallbackEngine?.close()
+        fallbackEngine = null
         current = null
         _snapshot.value = RuntimeSnapshot()
         _state.value = LocalAiState.Idle

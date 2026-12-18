@@ -80,7 +80,7 @@ class UnifiedEngine(
                     llamatik = engine
                     active = spec
                 } else {
-                    lastLoadError = "Llamatik не смог загрузить GGUF (ABI/native или недостаточно RAM)"
+                    lastLoadError = "Llamatik не смог загрузить GGUF: ${engine.lastError ?: "нативная библиотека не загрузилась (ABI) или недостаточно RAM"}"
                     engine.close()
                 }
                 ok

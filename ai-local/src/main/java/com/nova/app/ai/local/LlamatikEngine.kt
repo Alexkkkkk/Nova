@@ -45,6 +45,11 @@ class LlamatikEngine {
     val isLoaded: Boolean get() = loaded
     val mtpEnabled: Boolean get() = mtpActive
 
+    /** Причина последней неудачной загрузки — для точного сообщения в UI. */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     suspend fun load(modelPath: String, params: LoadParams = LoadParams()): Boolean =
         withContext(Dispatchers.IO) {
             // Параметры, влияющие на загрузку (contextLength, numThreads, useMmap,
@@ -64,7 +69,9 @@ class LlamatikEngine {
                 )
             }
 
-            val ok = runCatching { LlamaBridge.initGenerateModel(modelPath) }.getOrDefault(false)
+            val init = runCatching { LlamaBridge.initGenerateModel(modelPath) }
+            init.onFailure { lastError = "initGenerateModel: ${it.message ?: it.javaClass.simpleName}" }
+            val ok = init.getOrDefault(false)
             loaded = ok
 
             if (ok && params.enableMtp) {
