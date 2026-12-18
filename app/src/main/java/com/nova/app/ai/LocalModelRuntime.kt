@@ -54,7 +54,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
     /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
      *  используется, если библиотека Llamatik не поднялась. */
-    private var fallbackEngine: AiEngine? = null
+    private var fallbackEngine: LlamaCppEngine? = null
 
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
