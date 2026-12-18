@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 145,
+  "dialogues": 162,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "6c6c33457bea82a0698ac085a1751ace4e6d286f67844c3d0b748213e1625675",
-      "chars": 11461
+      "sha256": "c55eee50fb6a54d273880f24f0b541eea2b07edd7923b6b44b5727645a88f5ff",
+      "chars": 17722
     },
     {
       "source": "CONTRIBUTING.md",
@@ -53,8 +53,8 @@
     },
     {
       "source": "docs/llamacpp-engine.md",
-      "sha256": "bb83e1865124dabeddbeab19aa00a202a27de14a3666de29e385484b33eeab78",
-      "chars": 5563
+      "sha256": "6e36911dc98c9f1bc93c8f534677c190ec0775c27e556c84554912b81c486208",
+      "chars": 5508
     },
     {
       "source": "docs/local-ai-unified.md",
@@ -73,8 +73,8 @@
     },
     {
       "source": "docs/roadmap.md",
-      "sha256": "351e62deb93d24fea1032ff2b778e6f90ed67a32045caa8e19d3322e17cb5b63",
-      "chars": 1186
+      "sha256": "b1ea009772ab05fa83f535fbd45831da43987ca194bbf72d897e59bd766bc41a",
+      "chars": 2906
     },
     {
       "source": "docs/seedlm.md",
