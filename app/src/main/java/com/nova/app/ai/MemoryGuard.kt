@@ -4,9 +4,12 @@ import android.app.ActivityManager
 import android.content.Context
 
 data class MemoryBudget(val modelBytes: Long, val kvBytes: Long, val overheadBytes: Long = 500_000_000L) {
-    /** Веса отображаются через mmap и вытесняются под давлением памяти,
-     *  поэтому в жёсткий бюджет идёт только резидентная часть модели. */
-    val requiredBytes: Long get() = modelBytes * 3 / 5 + kvBytes + overheadBytes
+    /**
+     * Без калибровки на конкретном устройстве считаем весь файл резидентным.
+     * Оценка 3/5 была оптимистичной: mmap не гарантирует вытеснение страниц,
+     * а CPU repack может временно создать второй буфер модели.
+     */
+    val requiredBytes: Long get() = modelBytes + kvBytes + overheadBytes
 }
 
 data class MemoryDecision(
