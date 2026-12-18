@@ -20,6 +20,15 @@ class GitHubClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // Публичный GitHub-контекст необязателен для автономного ответа. При
+    // проблемном VPN он не должен удерживать чат десятки секунд.
+    private val publicClient = client.newBuilder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
+        .build()
+
     data class GitHubUser(val login: String)
 
     data class CommitResult(
@@ -175,7 +184,7 @@ class GitHubClient {
             .header("User-Agent", "Nova-Android")
             .get()
             .build()
-        client.newCall(request).execute().use { response ->
+        publicClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw apiError(response.code, body)
             return JSONObject(body)
