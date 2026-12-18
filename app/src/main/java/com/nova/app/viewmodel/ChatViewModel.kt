@@ -342,7 +342,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send(text: String) {
         val content = text.trim()
-        if (content.isEmpty() || _busy.value) return
+        if (content.isEmpty()) return
+        if (_busy.value) {
+            // Молчаливый return выглядел как зависшее приложение: нажатие «отправить»
+            // не давало ни сообщения, ни индикатора, ни ошибки.
+            _error.value = "Модель ещё генерирует предыдущий ответ — дождитесь его."
+            return
+        }
         val lower = content.lowercase()
         listOf("запомни:", "remember:")
             .firstOrNull { lower.startsWith(it) }
@@ -377,7 +383,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** «Повторить»: удаляет выбранный ответ ассистента и генерирует новый по той же истории. */
     fun regenerate(messageId: Long) {
-        if (_busy.value) return
+        if (_busy.value) {
+            _error.value = "Дождитесь завершения текущей генерации."
+            return
+        }
         viewModelScope.launch {
             val cid = _currentConversationId.value ?: return@launch
             dao.deleteMessage(messageId)
@@ -442,6 +451,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun generateReply(cid: Long) {
         val history: List<Pair<String, String>> = dao.getMessages(cid).map { it.role to it.content }
         if (history.none { it.first == "user" }) return
+        // Пользователь должен видеть, что модель получила не всю историю,
+        // а не гадать, почему ответ не по контексту.
+        if (history.sumOf { TokenEstimator.estimate(it.second) } > PROMPT_TOKEN_BUDGET) {
+            _error.value = "История длиннее бюджета модели ($PROMPT_TOKEN_BUDGET токенов) — " +
+                "в промпт попали только последние реплики."
+        }
         _busy.value = true
         _error.value = null
         val sb = StringBuilder()
@@ -498,12 +513,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // на Redmi это приводило к ANR при первом сообщении после неудачного
         // старта native runtime.
         val enriched = withContext(Dispatchers.IO) {
-            enrichWithMemory(enrichExplicitGitHubLink(history))
+            fitHistoryToBudget(enrichWithMemory(enrichExplicitGitHubLink(history)))
         }
         if (localRuntime.isReady()) {
-            return localRuntime.generate(enriched)
+                        return localRuntime.generate(enriched)
                 .catch {
-                    emit(withContext(Dispatchers.Default) { jniOrFallback(history) })
+                    // Рантайм только что отказал по этому же prompt. Повторный вызов
+                    // через jniOrFallback() замыкал цикл: ошибка -> тот же натив -> ошибка,
+                    // и на устройстве это выглядело как «не отвечает, потом вылетает».
+                    // Отвечаем детерминированным слоем и помечаем путь как нерабочий.
+                    localEngineFailedPath = settings.localModelPath
+                    emit(fallbackEngine.generate(enriched))
                 }
                 .flowOn(Dispatchers.Default)
         }
@@ -514,7 +534,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
     private fun generateLocally(history: List<Pair<String, String>>): String =
-        jniOrFallback(enrichWithMemory(enrichExplicitGitHubLink(history)))
+        jniOrFallback(fitHistoryToBudget(enrichWithMemory(enrichExplicitGitHubLink(history))))
 
     private fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
         val facts = memories.value.map { it.fact }.filter { it.isNotBlank() }
@@ -554,14 +574,53 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (lastUserIndex < 0) return history
         val userText = history[lastUserIndex].second
         val url = GITHUB_URL.find(userText)?.value ?: return history
-        val context = runCatching { githubClient.publicRepositoryContext(url) }.getOrNull()
+        val rawContext = runCatching { githubClient.publicRepositoryContext(url) }.getOrNull()
             ?: return history
+        // Без обрезки README на десятки килобайт выводит prompt за contextTokens 2048:
+        // натив отвечает ошибкой декодирования или падает внутри JNI (SIGSEGV/OOM),
+        // а приложение при этом не успевает записать ответ в Room.
+        val context = fitToTokenBudget(rawContext, GITHUB_CONTEXT_TOKEN_BUDGET)
         val enriched = history.toMutableList()
         enriched[lastUserIndex] = "user" to (userText +
             "\n\n[Контекст, автоматически полученный по указанной публичной ссылке; " +
             "проанализируй его и ответь на вопрос пользователя]\n" + context +
             "\n[Конец контекста]")
         return enriched
+    }
+/** Обрезает текст до бюджета токенов по оценке [TokenEstimator], сохраняя начало. */
+    private fun fitToTokenBudget(text: String, budget: Int): String {
+        if (TokenEstimator.estimate(text) <= budget) return text
+        // 4 символа ≈ 1 токен по правилу TokenEstimator; дальше уточняем в цикле.
+        var limit = (budget * 4).coerceAtLeast(64).coerceAtMost(text.length)
+        var cut = text.take(limit)
+        while (cut.isNotEmpty() && TokenEstimator.estimate(cut) > budget) {
+            limit = (limit * 3) / 4
+            cut = text.take(limit)
+        }
+        return cut + "\n[контекст обрезан до бюджета $budget токенов]"
+    }
+
+    /**
+     * Оставляет только реплики, влезающие в бюджет prompt: старые отбрасываются первыми,
+     * последний вопрос пользователя сохраняется всегда.
+     */
+    private fun fitHistoryToBudget(history: List<Pair<String, String>>): List<Pair<String, String>> {
+        if (history.sumOf { TokenEstimator.estimate(it.second) } <= PROMPT_TOKEN_BUDGET) return history
+        val kept = ArrayDeque<Pair<String, String>>()
+        var total = 0
+        for (index in history.indices.reversed()) {
+            val message = history[index]
+            val text = if (TokenEstimator.estimate(message.second) > PROMPT_TOKEN_BUDGET) {
+                fitToTokenBudget(message.second, PROMPT_TOKEN_BUDGET)
+            } else {
+                message.second
+            }
+            val cost = TokenEstimator.estimate(text)
+            if (total + cost > PROMPT_TOKEN_BUDGET && kept.isNotEmpty()) break
+            kept.addFirst(message.first to text)
+            total += cost
+        }
+        return kept.toList()
     }
 
     private fun closeLocalEngine() {
@@ -578,5 +637,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         val GITHUB_URL = Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^\\s]*)?")
+
+        /** Бюджет prompt для локального рантайма: contextTokens 2048 минус место под ответ. */
+        const val PROMPT_TOKEN_BUDGET = 1536
+
+        /** Жёсткий предел подмешиваемого GitHub-контекста: README репозитория не влезает в context. */
+        const val GITHUB_CONTEXT_TOKEN_BUDGET = 512
     }
 }
