@@ -77,13 +77,20 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
 
             val thermal = ThermalScheduler(context).current()
-            val memory = MemoryGuard.decide(context, spec, thermal.contextTokens)
+            val safeContext = MemoryGuard.fittingContext(context, spec, thermal.contextTokens)
+                ?: error("Модель не помещается даже при context=128: выберите меньшую модель")
+            val memory = MemoryGuard.decide(context, spec, safeContext)
             _state.value = LocalAiState.Initializing
             // Для LiteRT-LM бюджет считается по фактическому размеру файла: KV-кэш
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
-            val ok = engine.loadFile(file.absolutePath, spec.toLocalSpec(), useGpu = false)
+            val ok = engine.loadFile(
+                file.absolutePath,
+                spec.toLocalSpec(),
+                useGpu = false,
+                contextTokensOverride = safeContext
+            )
             if (!ok) {
                 // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
@@ -94,7 +101,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     _snapshot.value = RuntimeSnapshot(
                         model = spec,
                         memory = memory,
-                        inference = thermal,
+                        inference = thermal.copy(contextTokens = safeContext),
                         native = true,
                         backend = "llama.cpp (JNI)"
                     )
@@ -109,7 +116,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             _snapshot.value = RuntimeSnapshot(
                 model = spec,
                 memory = memory,
-                inference = thermal,
+                inference = thermal.copy(contextTokens = safeContext),
                 native = true,
                 backend = engine.backendName
             )

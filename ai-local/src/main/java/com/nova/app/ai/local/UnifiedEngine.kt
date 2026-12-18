@@ -41,7 +41,12 @@ class UnifiedEngine(
     }
 
     /** Загружает модель по абсолютному пути (в том числе импортированный GGUF). */
-    suspend fun loadFile(path: String, spec: ModelSpec, useGpu: Boolean = true): Boolean {
+    suspend fun loadFile(
+        path: String,
+        spec: ModelSpec,
+        useGpu: Boolean = true,
+        contextTokensOverride: Int? = null
+    ): Boolean {
         lastLoadError = null
         closeActive()
         val file = File(path)
@@ -53,10 +58,11 @@ class UnifiedEngine(
         return when (spec.engineType) {
             EngineType.LLAMATIK -> {
                 val thermal = ThermalScheduler(context).current()
+                val contextTokens = contextTokensOverride ?: thermal.contextTokens
                 val repack = MemoryGuard.decide(
                     context = context,
                     modelSizeBytes = file.length(),
-                    kvBytes = spec.kvBytes(minOf(spec.contextLength, thermal.contextTokens)),
+                    kvBytes = spec.kvBytes(minOf(spec.contextLength, contextTokens)),
                     quantIsRepackEligible = MemoryGuard.isRepackEligible(spec.quantName)
                 )
                 if (repack.requiredMb > repack.availableMb) {
@@ -67,7 +73,7 @@ class UnifiedEngine(
                 val ok = engine.load(
                     modelPath = path,
                     params = LoadParams(
-                        contextLength = minOf(spec.contextLength, thermal.contextTokens),
+                        contextLength = minOf(spec.contextLength, contextTokens),
                         threads = thermal.threads,
                         batchSize = thermal.batchSize,
                         maxTokens = thermal.maxTokens,

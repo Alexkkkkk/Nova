@@ -44,6 +44,17 @@ object MemoryGuard {
         return decide(info.availMem, budget(spec, contextTokens))
     }
 
+    /** Возвращает первый контекст из безопасной лестницы или null. */
+    fun fittingContext(context: Context, spec: ModelSpec, requested: Int): Int? {
+        val info = ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        val candidates = listOf(requested, 1024, 768, 512, 256, 128)
+            .filter { it in 128..requested && it <= spec.contextLength }
+            .distinct()
+            .sortedDescending()
+        return candidates.firstOrNull { info.availMem >= budget(spec, it).requiredBytes }
+    }
+
     fun hasDiskSpace(context: Context, bytes: Long, reservePercent: Int = 20): Boolean {
         val required = bytes + bytes * reservePercent / 100
         return context.filesDir.usableSpace >= required
