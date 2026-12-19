@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.8 — 2026-12-19
+
+### Diagnostic layers
+
+- Added live diagnostic layers for APP, MEMORY, MODEL, JNI, GENERATION, IMPORT
+  and UPDATE events.
+- Debug now includes a rolling timeline of the last 40 runtime events and copies
+  that timeline with the technical report.
+
 ## v0.8.7 — 2026-12-19
 
 ### Live debug

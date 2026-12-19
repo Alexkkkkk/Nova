@@ -43,13 +43,14 @@ fun DebugDialog(
     val runtime by vm.runtimeSnapshot.collectAsState()
     val aiState by vm.localAiState.collectAsState()
     val diagnostics by RuntimeDiagnostics.observe(context).collectAsState()
+    val events by RuntimeDiagnostics.observeEvents().collectAsState()
     LaunchedEffect(Unit) {
         while (true) {
             RuntimeDiagnostics.refresh(context)
             delay(1_000L)
         }
     }
-    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics)
+    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events)
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
         "Настоящая локальная модель запущена: ${runtime.backend}."
     } else {
@@ -99,8 +100,9 @@ private fun rememberDebugReport(
     versionName: String,
     modelPath: String,
     runtime: RuntimeSnapshot,
-    aiState: LocalAiState,
-    diagnostics: RuntimeDiagnostics.Snapshot
+        aiState: LocalAiState,
+    diagnostics: RuntimeDiagnostics.Snapshot,
+    events: List<RuntimeDiagnostics.Event>
 ): String {
     val activityManager = context.getSystemService(ActivityManager::class.java)
     val memoryInfo = ActivityManager.MemoryInfo()
@@ -144,6 +146,11 @@ private fun rememberDebugReport(
         appendLine("live stage: ${diagnostics.stage}")
         appendLine("live PSS: ${diagnostics.processPssKb} kB")
         appendLine("live available: ${diagnostics.availableMb} MB")
+        appendLine()
+        appendLine("live layers / event timeline:")
+        events.takeLast(20).forEach { event ->
+            appendLine("${event.time} [${event.layer}] ${event.stage}: ${event.detail}")
+        }
         appendLine()
         appendLine(RuntimeDiagnostics.format(context))
     }

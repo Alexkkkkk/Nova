@@ -14,6 +14,13 @@ import java.util.concurrent.atomic.AtomicReference
  * the next launch, when an uncaught Kotlin exception is no longer available.
  */
 object RuntimeDiagnostics {
+    data class Event(
+        val time: Long,
+        val layer: String,
+        val stage: String,
+        val detail: String
+    )
+
     data class Snapshot(
         val stage: String = "not started",
         val detail: String = "",
@@ -26,14 +33,18 @@ object RuntimeDiagnostics {
 
     private const val PREFS = "runtime-diagnostics"
     private const val MAX_DETAIL = 600
+    private const val MAX_EVENTS = 40
     private val current = AtomicReference(Snapshot())
     private val live = MutableStateFlow(Snapshot())
+    private val events = MutableStateFlow<List<Event>>(emptyList())
 
     /** Observable state for the open Debug dialog. */
     fun observe(context: Context): StateFlow<Snapshot> {
         if (live.value.updatedAt == 0L) live.value = current(context)
         return live
     }
+
+    fun observeEvents(): StateFlow<List<Event>> = events
 
     fun mark(
         context: Context,
@@ -45,6 +56,12 @@ object RuntimeDiagnostics {
         val snapshot = snapshot(context, stage, detail, model, contextTokens)
         current.set(snapshot)
         live.value = snapshot
+        events.value = (events.value + Event(
+            time = snapshot.updatedAt,
+            layer = layerFor(stage),
+            stage = snapshot.stage,
+            detail = snapshot.detail
+        )).takeLast(MAX_EVENTS)
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.edit()
             .putString("previousStage", prefs.getString("stage", ""))
@@ -137,5 +154,16 @@ object RuntimeDiagnostics {
             availableMb = memory.availMem / 1_000_000L,
             processPssKb = pss.totalPss
         )
+    }
+
+    private fun layerFor(stage: String): String = when {
+        stage.startsWith("app-") -> "APP"
+        stage.startsWith("initialize:memory") -> "MEMORY"
+        stage.startsWith("initialize:model") || stage.startsWith("initialize:download") -> "MODEL"
+        stage.startsWith("initialize:jni") || stage.contains("llamatik") || stage.startsWith("ready:") -> "JNI"
+        stage.startsWith("generate:") -> "GENERATION"
+        stage.startsWith("import:") -> "IMPORT"
+        stage.startsWith("update:") -> "UPDATE"
+        else -> "RUNTIME"
     }
 }
