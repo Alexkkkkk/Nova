@@ -1,6 +1,7 @@
 package com.nova.app.viewmodel
 
 import android.app.Application
+import com.nova.app.agent.AgentExecutor
 import com.nova.app.RuntimeDiagnostics
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -60,6 +61,16 @@ data class UiMessage(
     val feedback: Int = 0
 )
 
+enum class AgentTaskStatus { WORKING, DONE, FAILED, CANCELLED }
+
+data class AgentTask(
+    val id: Long,
+    val command: String,
+    val status: AgentTaskStatus,
+    val output: String = "",
+    val exitCode: Int? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -68,6 +79,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
     private val localRuntime = LocalModelRuntime(app)
+    private val agentExecutor = AgentExecutor(File(app.filesDir, "agent-workspace"))
+    private val _agentTasks = MutableStateFlow<List<AgentTask>>(emptyList())
+    val agentTasks: StateFlow<List<AgentTask>> = _agentTasks
     private var localEngine: LlamaCppEngine? = null
     private var localEnginePath: String? = null
     private var localEngineFailedPath: String? = null
@@ -391,6 +405,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) {
         val content = text.trim()
         if (content.isEmpty()) return
+        if (content.startsWith("/run ", ignoreCase = true)) {
+            runAgentCommand(content.removePrefix("/run").trim())
+            return
+        }
         if (_busy.value) {
             // Молчаливый return выглядел как зависшее приложение: нажатие «отправить»
             // не давало ни сообщения, ни индикатора, ни ошибки.
@@ -426,6 +444,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             )
             dao.touch(cid, now)
             generateReply(cid)
+        }
+    }
+
+    /** Запускает явную команду в приватной песочнице приложения Android. */
+    fun runAgentCommand(command: String) {
+        val normalized = command.trim()
+        if (normalized.isBlank()) {
+            _error.value = "Укажите команду после /run"
+            return
+        }
+        val blocked = listOf("su ", "rm -rf /", ":(){", "mkfs", "reboot", "shutdown")
+        if (blocked.any { normalized.lowercase().contains(it) }) {
+            _error.value = "Команда заблокирована ради безопасности Android-песочницы."
+            return
+        }
+        val task = AgentTask(System.currentTimeMillis(), normalized, AgentTaskStatus.WORKING)
+        _agentTasks.value = (_agentTasks.value + task).takeLast(20)
+        viewModelScope.launch {
+            val result = runCatching { agentExecutor.run(normalized) }
+            val updated = result.fold(
+                onSuccess = { value ->
+                    task.copy(
+                        status = if (value.exitCode == 0 && !value.timedOut) AgentTaskStatus.DONE else AgentTaskStatus.FAILED,
+                        output = value.output,
+                        exitCode = value.exitCode
+                    )
+                },
+                onFailure = { error ->
+                    task.copy(status = AgentTaskStatus.FAILED, output = error.message ?: "Ошибка выполнения")
+                }
+            )
+            _agentTasks.value = _agentTasks.value.map { if (it.id == task.id) updated else it }
+        }
+    }
+
+    fun cancelAgentTask() {
+        agentExecutor.cancel()
+        _agentTasks.value = _agentTasks.value.map {
+            if (it.status == AgentTaskStatus.WORKING) it.copy(status = AgentTaskStatus.CANCELLED) else it
         }
     }
 

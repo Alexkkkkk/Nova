@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.13 — 2026-12-19
+
+### Agent workspace
+
+- Added Manus-like `Working` task cards above the composer.
+- Added background `/run <command>` execution inside Nova's private Android app
+  workspace with captured output, status, timeout and stop controls.
+- Normal chat messages continue to use the local AI layer unchanged.
+
 ## v0.8.12 — 2026-12-19
 
 ### Native generation stability

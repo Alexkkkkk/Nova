@@ -103,6 +103,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.nova.app.R
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.ui.theme.ThemeMode
+import com.nova.app.viewmodel.AgentTaskStatus
 import com.nova.app.viewmodel.ChatViewModel
 import com.nova.app.viewmodel.UiMessage
 import io.noties.markwon.Markwon
@@ -124,6 +125,7 @@ fun NovaApp(
     val busy by vm.busy.collectAsState()
     val error by vm.error.collectAsState()
     val currentId by vm.currentConversationId.collectAsState()
+    val agentTasks by vm.agentTasks.collectAsState()
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -427,6 +429,8 @@ fun NovaApp(
                     }
                 }
 
+                AgentTaskStrip(tasks = agentTasks, onCancel = vm::cancelAgentTask)
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,7 +441,7 @@ fun NovaApp(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Напишите Nova…") },
+                        placeholder = { Text("Напишите Nova… или /run команда") },
                         trailingIcon = {
                             IconButton(onClick = startVoiceInput) {
                                 Icon(
@@ -775,6 +779,60 @@ private fun speakOutLoud(tts: TextToSpeech, context: Context, text: String) {
     val status = tts.speak(clean.take(3900), TextToSpeech.QUEUE_FLUSH, null, "nova-utterance")
     if (status != TextToSpeech.SUCCESS) {
         Toast.makeText(context, "Синтез речи недоступен на этом устройстве", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun AgentTaskStrip(
+    tasks: List<com.nova.app.viewmodel.AgentTask>,
+    onCancel: () -> Unit
+) {
+    val latest = tasks.lastOrNull() ?: return
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 190.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (latest.status == AgentTaskStatus.WORKING) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Working", style = MaterialTheme.typography.titleSmall)
+                } else {
+                    Text(
+                        when (latest.status) {
+                            AgentTaskStatus.DONE -> "Готово"
+                            AgentTaskStatus.FAILED -> "Ошибка"
+                            AgentTaskStatus.CANCELLED -> "Остановлено"
+                            AgentTaskStatus.WORKING -> "Working"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (latest.status == AgentTaskStatus.WORKING) {
+                    TextButton(onClick = onCancel) { Text("Остановить") }
+                }
+            }
+            Text("Ran command", style = MaterialTheme.typography.labelMedium)
+            Text(latest.command, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            if (latest.output.isNotBlank()) {
+                Text(
+                    latest.output.takeLast(2400),
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 }
 
