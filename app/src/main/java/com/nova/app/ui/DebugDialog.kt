@@ -1,0 +1,130 @@
+package com.nova.app.ui
+
+import android.app.ActivityManager
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.Debug
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.nova.app.ai.LocalAiState
+import com.nova.app.ai.RuntimeSnapshot
+import com.nova.app.viewmodel.ChatViewModel
+import java.io.File
+
+@Composable
+fun DebugDialog(
+    vm: ChatViewModel,
+    versionName: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val modelPath by vm.localModelPath.collectAsState()
+    val runtime by vm.runtimeSnapshot.collectAsState()
+    val aiState by vm.localAiState.collectAsState()
+    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Debug / диагностика") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Технический отчёт. Здесь видно, запущена ли настоящая локальная модель " +
+                        "или приложение работает на fallback.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    report,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Nova diagnostics", report))
+            }) {
+                Text("Скопировать")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Закрыть") }
+        }
+    )
+}
+
+@Composable
+private fun rememberDebugReport(
+    context: Context,
+    versionName: String,
+    modelPath: String,
+    runtime: RuntimeSnapshot,
+    aiState: LocalAiState
+): String {
+    val activityManager = context.getSystemService(ActivityManager::class.java)
+    val memoryInfo = ActivityManager.MemoryInfo()
+    activityManager?.getMemoryInfo(memoryInfo)
+    val processMemory = Debug.MemoryInfo()
+    Debug.getMemoryInfo(processMemory)
+    val modelFile = modelPath.takeIf { it.isNotBlank() }?.let(::File)
+    val state = when (aiState) {
+        LocalAiState.Idle -> "idle"
+        LocalAiState.Initializing -> "initializing"
+        is LocalAiState.Downloading -> "downloading ${(aiState.progress * 100).toInt()}%"
+        is LocalAiState.Ready -> "ready: ${aiState.model.displayName}"
+        is LocalAiState.Error -> "error: ${aiState.message}"
+    }
+    val modelLine = when {
+        modelFile == null -> "model: none"
+        modelFile.isFile -> "model: ${modelFile.name} (${Formatter.formatFileSize(context, modelFile.length())})"
+        else -> "model: missing (${modelFile.absolutePath})"
+    }
+    return buildString {
+        appendLine("Nova v$versionName")
+        appendLine("package: ${context.packageName}")
+        appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("abis: ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine("runtime state: $state")
+        appendLine("native: ${runtime.native}")
+        appendLine("backend: ${runtime.backend ?: "none"}")
+        appendLine(modelLine)
+        runtime.model?.let { model ->
+            appendLine("model profile: ${model.id}, quant=${model.quantName}")
+            appendLine("context: ${runtime.inference?.contextTokens ?: "n/a"} tokens")
+            runtime.memory?.let { memory ->
+                appendLine("memory decision: allow=${memory.allow}, available=${memory.availableMb} MB, required=${memory.requiredMb} MB")
+                appendLine("memory reason: ${memory.reason}")
+            }
+        }
+        appendLine("process PSS: ${processMemory.totalPss} kB")
+        appendLine("device available: ${Formatter.formatFileSize(context, memoryInfo.availMem)}")
+        appendLine("low memory: ${memoryInfo.lowMemory}")
+    }
+}

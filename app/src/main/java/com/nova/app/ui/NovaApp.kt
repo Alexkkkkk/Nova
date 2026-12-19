@@ -123,6 +123,7 @@ fun NovaApp(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    var showDebug by remember { mutableStateOf(false) }
     var showGitHub by remember { mutableStateOf(false) }
     var showConnectors by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
@@ -482,7 +483,18 @@ fun NovaApp(
                 showSettings = false
                 onCheckForUpdates()
             },
+            onOpenDebug = {
+                showSettings = false
+                showDebug = true
+            },
             versionName = versionName
+        )
+    }
+    if (showDebug) {
+        DebugDialog(
+            vm = vm,
+            versionName = versionName,
+            onDismiss = { showDebug = false }
         )
     }
     if (showGitHub) {
@@ -769,6 +781,7 @@ fun SettingsDialog(
     onOpenModelCatalog: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onOpenDebug: () -> Unit,
     versionName: String
 ) {
     val currentTheme by vm.themeMode.collectAsState()
@@ -911,6 +924,12 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Проверить обновления")
+                }
+                TextButton(
+                    onClick = onOpenDebug,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Открыть debug-диагностику")
                 }
             }
         },
