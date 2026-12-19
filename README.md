@@ -7,7 +7,7 @@ Nova is a local-only Android application with its own on-device AI layer.
 [![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Alexkkkkk/Nova?display_name=tag)](https://github.com/Alexkkkkk/Nova/releases)
 [![Release date](https://img.shields.io/github/release-date/Alexkkkkk/Nova)](https://github.com/Alexkkkkk/Nova/releases)
-[![Version](https://img.shields.io/badge/version-v0.8.3-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.3)
+[![Version](https://img.shields.io/badge/version-v0.8.4-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.4)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF.svg?logo=kotlin)](https://kotlinlang.org)
 [![Platform](https://img.shields.io/badge/Android-minSdk%2026%20·%20targetSdk%2035-3DDC84.svg?logo=android)](https://developer.android.com)
 [![Bundled model](https://img.shields.io/badge/model-Qwen2.5--1.5B%20Q4__K__M-ff6f00)](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)
