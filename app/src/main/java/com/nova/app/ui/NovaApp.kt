@@ -696,7 +696,7 @@ fun MessageBubble(
 private fun StreamingMarkdownText(markdown: String) {
     val transition = rememberInfiniteTransition(label = "streaming-cursor")
     val cursorAlpha by transition.animateFloat(
-        initialValue = 0f,
+        initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 500),
@@ -704,7 +704,14 @@ private fun StreamingMarkdownText(markdown: String) {
         ),
         label = "streaming-cursor-alpha"
     )
-    MarkdownText(if (cursorAlpha >= 0.5f) "$markdown▌" else markdown)
+    Column {
+        if (markdown.isNotBlank()) MarkdownText(markdown)
+        Text(
+            text = "▌",
+            color = MaterialTheme.colorScheme.primary.copy(alpha = cursorAlpha),
+            style = MaterialTheme.typography.bodyLarge
+        )
+    }
 }
 
 @Composable
