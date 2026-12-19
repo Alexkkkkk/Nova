@@ -13,6 +13,7 @@
 #include <android/log.h>
 
 #include <cstdint>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -35,6 +36,7 @@ struct Session {
     int threads = 1;
     int context_tokens = 2048;
     std::mutex mu;
+    std::atomic<bool> cancel_generation{false};
 
 #if defined(NOVA_WITH_LLAMACPP)
     llama_model* model = nullptr;
@@ -153,7 +155,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     jint max_tokens,
     jfloat temperature,
     jint top_k,
-    jfloat top_p) {
+    jfloat top_p,
+    jobject callback) {
     Session* session = session_from_handle(handle);
     if (session == nullptr) {
         throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
@@ -168,6 +171,11 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         throw_illegal_state(env, "LlamaCppEngine: сессия не инициализирована");
         return nullptr;
     }
+
+    session->cancel_generation.store(false);
+    jclass callback_class = callback == nullptr ? nullptr : env->GetObjectClass(callback);
+    jmethodID on_token = callback_class == nullptr
+        ? nullptr : env->GetMethodID(callback_class, "onToken", "(Ljava/lang/String;)V");
 
     // ChatViewModel передаёт всю историю целиком, поэтому старое состояние
     // KV-cache нужно сбрасывать перед каждым новым сообщением.
@@ -205,7 +213,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
 
     llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     int decoded = 0;
-    while (decoded < max_tokens) {
+    while (decoded < max_tokens && !session->cancel_generation.load()) {
         if (llama_decode(session->ctx, batch) != 0) {
             NOVA_LOGW("llama_decode failed на шаге %d", decoded);
             break;
@@ -221,6 +229,14 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             session->vocab, id, piece, static_cast<int32_t>(sizeof(piece)), 0, true);
         if (piece_len > 0) {
             output.append(piece, static_cast<size_t>(piece_len));
+            if (on_token != nullptr) {
+                jstring token = utf8_to_jstring(env, std::string(piece, static_cast<size_t>(piece_len)));
+                if (token != nullptr) {
+                    env->CallVoidMethod(callback, on_token, token);
+                    env->DeleteLocalRef(token);
+                }
+                if (env->ExceptionCheck()) break;
+            }
         }
 
         batch = llama_batch_get_one(&id, 1);
@@ -238,6 +254,15 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     throw_illegal_state(env, "LlamaCppEngine: stub-сборка без llama.cpp — генерация недоступна");
     return nullptr;
 #endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nova_app_ai_LlamaCppEngine_nativeCancel(
+    JNIEnv* /* env */,
+    jobject /* thiz */,
+    jlong handle) {
+    Session* session = session_from_handle(handle);
+    if (session != nullptr) session->cancel_generation.store(true);
 }
 
 extern "C" JNIEXPORT void JNICALL

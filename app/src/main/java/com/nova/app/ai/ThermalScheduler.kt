@@ -17,10 +17,10 @@ class ThermalScheduler(context: Context) {
             power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
         } else PowerManager.THERMAL_STATUS_NONE
         return when {
-            status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 0.95f -> InferenceParams(1, 256, 1024, 64)
-            status >= PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.85f -> InferenceParams(2, 512, 1536, 128)
-            headroom >= 0.70f -> InferenceParams(3, 768, 2048, 256)
-            else -> InferenceParams(4, 1024, 2048, 512)
+            status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 0.95f -> InferenceParams(1, 128, 1024, 64)
+            status >= PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.85f -> InferenceParams(2, 192, 1536, 128)
+            headroom >= 0.70f -> InferenceParams(3, 256, 2048, 256)
+            else -> InferenceParams(4, 256, 2048, 512)
         }
     }
 }

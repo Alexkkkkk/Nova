@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.12 — 2026-12-19
+
+### Native generation stability
+
+- Added token callbacks so JNI generation appears progressively in the chat.
+- Added cooperative cancellation for stalled native generation and a 180-second
+  timeout with a safe fallback response.
+- Reduced the mobile generation budget to prevent long apparent hangs on large GGUF
+  models while preserving the compact-model fallback path.
+
 ## v0.8.11 — 2026-12-19
 
 ### Release

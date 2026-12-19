@@ -157,7 +157,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Стриминг ответа по истории диалога. */
     fun generate(messages: List<Pair<String, String>>): Flow<String> {
         val fallback = fallbackEngine
-        if (fallback != null) return flow { emit(fallback.generate(messages)) }.flowOn(Dispatchers.IO)
+        if (fallback != null) return fallback.generateStream(messages).flowOn(Dispatchers.Default)
         return if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
         else engine.streamChat(messages).flowOn(Dispatchers.Default)
     }

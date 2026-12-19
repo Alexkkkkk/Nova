@@ -1,6 +1,12 @@
 package com.nova.app.ai
 
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.File
 
@@ -41,6 +47,9 @@ class LlamaCppEngine(
 
     /** Указатель на нативную сессию (`Session*` в C++). 0 — сессия ещё не создана. */
     private var handle: Long = 0L
+
+    @Volatile
+    private var generationHandle: Long = 0L
 
     var lastFallbackReason: String? = null
         private set
@@ -95,7 +104,8 @@ class LlamaCppEngine(
                     maxTokens,
                     temperature,
                     topK,
-                    topP
+                    topP,
+                    null
                 ).ifBlank { fallback.generate(messages) }
             } catch (t: Throwable) {
                 lastFallbackReason = t.message ?: t.javaClass.simpleName
@@ -108,6 +118,43 @@ class LlamaCppEngine(
             }
         }
     }
+
+    /** Поток токенов JNI; отмена coroutine останавливает native-цикл на следующем шаге. */
+    fun generateStream(messages: List<Pair<String, String>>): Flow<String> = channelFlow {
+        val file = modelFile
+        if (messages.isEmpty()) return@channelFlow
+        if (libraryLoadError != null || file == null) {
+            send(fallback.generate(messages))
+            return@channelFlow
+        }
+        val prompt = LlamaPrompt.render(messages, systemPrompt, template)
+        val nativeJob = launch(Dispatchers.Default) {
+            try {
+                synchronized(lock) {
+                    val sessionHandle = ensureHandle(file)
+                    generationHandle = sessionHandle
+                    try {
+                        nativeGenerate(
+                            sessionHandle, prompt, maxTokens, temperature, topK, topP,
+                            TokenCallback { token -> trySend(token) }
+                        )
+                    } finally {
+                        generationHandle = 0L
+                    }
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (t: Throwable) {
+                lastFallbackReason = t.message ?: t.javaClass.simpleName
+                Log.w(TAG, "Потоковая JNI-генерация не удалась", t)
+                trySend(fallback.generate(messages))
+            }
+        }
+        awaitClose {
+            generationHandle.takeIf { it != 0L }?.let { nativeCancel(it) }
+            nativeJob.cancel()
+        }
+    }.flowOn(Dispatchers.Default)
 
     /** Короткая сводка состояния — для экрана настроек и диагностики. */
     fun describe(): String = buildString {
@@ -175,12 +222,20 @@ class LlamaCppEngine(
         maxTokens: Int,
         temperature: Float,
         topK: Int,
-        topP: Float
+        topP: Float,
+        callback: Any?
     ): String
+
+    private external fun nativeCancel(handle: Long)
 
     private external fun nativeFree(handle: Long)
 
     private external fun nativeBuildInfoNative(): String
+
+    private class TokenCallback(private val onToken: (String) -> Unit) {
+        @Suppress("unused")
+        fun onToken(token: String) = onToken.invoke(token)
+    }
 
     companion object {
         private const val TAG = "LlamaCppEngine"

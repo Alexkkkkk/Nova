@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -513,8 +514,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ensureBundledModel()
             // Стримим токены в UI, пока модель их выдаёт: первый чанк появляется
             // заметно раньше полного ответа, что критично на 8 ГБ устройстве.
-            streamLocally(history).collect { chunk ->
-                sb.append(chunk)
+            val completed = withTimeoutOrNull(GENERATION_TIMEOUT_MS) {
+                streamLocally(history).collect { chunk ->
+                    sb.append(chunk)
+                    _streaming.value = sb.toString()
+                }
+                true
+            } ?: false
+            if (!completed) {
+                RuntimeDiagnostics.mark(getApplication(), "generate:timeout", "native generation exceeded timeout")
+                sb.clear()
+                sb.append(fallbackEngine.generate(history))
                 _streaming.value = sb.toString()
             }
             if (sb.isEmpty()) {
@@ -660,6 +670,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         val GITHUB_URL = Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^\\s]*)?")
+
+        const val GENERATION_TIMEOUT_MS = 180_000L
 
         /** Бюджет prompt для локального рантайма: contextTokens 2048 минус место под ответ. */
         const val PROMPT_TOKEN_BUDGET = PromptBudget.PROMPT_TOKEN_BUDGET
