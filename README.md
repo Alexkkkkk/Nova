@@ -94,8 +94,9 @@ cd Nova
 
 > ⚠️ Внешние AI-провайдеры удалены из приложения. AI-инференс выполняется только локально.
 
-`LocalAiEngine` — встроенный детерминированный fallback (шаблоны + regex), который гарантирует
-ответ даже без модели. Для настоящего локального inference в приложении теперь можно открыть
+`LocalAiEngine` — встроенная rule-based fallback-заглушка (фиксированные шаблоны и regex), а не
+языковая AI-модель. Она гарантирует технический ответ даже без загруженной модели или при ошибке
+нативного inference. Для настоящего локального AI inference в приложении можно открыть
 **Настройки → Собственный AI-слой → Импортировать GGUF-модель**. В релизный APK встраивается
 Qwen2.5-1.5B Q4_K_M GGUF (~1 ГБ, файл `nova-model.gguf`), которая автоматически копируется во
 внутреннее хранилище при первом сообщении. Nova использует `LlamaCppEngine` без сети. Если
@@ -278,8 +279,8 @@ hands-on check on the specific device you target.
    into internal storage on first use and runs through `LlamaCppEngine` with no network.
 4. For a different local model, open **Settings → Own AI layer → Import GGUF model**.
 5. If the model fails to load, the reason is shown in the UI and the engine safely falls back to the
-   deterministic `LocalAiEngine` (templates + regex). For devices with less than 4 GB of RAM, a
-   compact Qwen2.5-0.5B Q2_K remains available in the model catalog.
+   rule-based `LocalAiEngine` stub (fixed templates + regex), not a language model. For devices
+   with less than 4 GB of RAM, a compact Qwen2.5-0.5B Q2_K remains available in the model catalog.
 
 > ⚠️ External AI providers have been removed from the app. AI inference runs only locally.
 
