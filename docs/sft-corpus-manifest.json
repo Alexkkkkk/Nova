@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "/tmp/nova-docs.jsonl",
+  "corpus": "/tmp/nova-docs-corpus.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 240,
+  "dialogues": 257,
   "sources": [
     {
       "source": "README.md",
@@ -45,6 +45,11 @@
       "source": "docs/code-review.md",
       "sha256": "bfe6b698b15e5d88d5d21add52da41aee09ee199266aaac6425fa22be047d38d",
       "chars": 13464
+    },
+    {
+      "source": "docs/crash-analysis-2026-12.md",
+      "sha256": "567580fa0be8e49c20c795c7e4fedfa95643754ef2360716fe9bda916fd45742",
+      "chars": 4708
     },
     {
       "source": "docs/device-testing.md",
