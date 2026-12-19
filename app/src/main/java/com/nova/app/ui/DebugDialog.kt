@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,7 @@ fun DebugDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
     val modelPath by vm.localModelPath.collectAsState()
     val runtime by vm.runtimeSnapshot.collectAsState()
     val aiState by vm.localAiState.collectAsState()
@@ -53,7 +55,7 @@ fun DebugDialog(
             delay(1_000L)
         }
     }
-    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events, errors)
+    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events, errors, locale)
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
         "Нативный backend загружен: ${runtime.backend}. Это подтверждает загрузку модели/контекста, но не генерацию токенов; проверьте событие generate:jni-complete после тестового запроса."
     } else {
@@ -109,7 +111,7 @@ fun DebugDialog(
                 } else {
                     errors.asReversed().forEach { error ->
                         Text(
-                            "${java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date(error.time))} [${error.layer}] ${error.stage}: ${error.detail}",
+                            "${java.text.SimpleDateFormat("HH:mm:ss.SSS", locale).format(java.util.Date(error.time))} [${error.layer}] ${error.stage}: ${error.detail}",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.error
@@ -153,7 +155,8 @@ private fun rememberDebugReport(
     aiState: LocalAiState,
     diagnostics: RuntimeDiagnostics.Snapshot,
     events: List<RuntimeDiagnostics.Event>,
-    errors: List<RuntimeDiagnostics.Event>
+    errors: List<RuntimeDiagnostics.Event>,
+    locale: java.util.Locale
 ): String {
     val activityManager = context.getSystemService(ActivityManager::class.java)
     val memoryInfo = ActivityManager.MemoryInfo()
@@ -205,7 +208,7 @@ private fun rememberDebugReport(
         appendLine()
         appendLine("persisted errors / fallback history (latest ${errors.size}):")
         errors.forEach { event ->
-            val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+            val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale)
                 .format(java.util.Date(event.time))
             appendLine("$time [${event.layer}] ${event.stage}: ${event.detail}")
         }
