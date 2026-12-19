@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.10 — 2026-12-19
+
+### Updates and diagnostics
+
+- Increased the automatic updater timeouts for the bundled ~1 GB APK so downloads
+  on slower mobile connections are not cancelled after five minutes.
+- Debug copy now includes the complete diagnostic context and confirms successful
+  copying to the Android clipboard.
+
 ## v0.8.9 — 2026-12-19
 
 ### Live layer status

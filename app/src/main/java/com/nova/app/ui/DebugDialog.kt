@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Debug
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +58,13 @@ fun DebugDialog(
     } else {
         "Нативная модель не запущена: приложение работает на rule-based fallback."
     }
+    val copyText = buildString {
+        appendLine("Nova v$versionName — Debug / диагностика")
+        appendLine(runtimeDescription)
+        appendLine("Активный слой: ${latestEvent?.layer ?: "RUNTIME"}")
+        appendLine()
+        append(report)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -100,7 +108,14 @@ fun DebugDialog(
         confirmButton = {
             Button(onClick = {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Nova diagnostics", report))
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Nova diagnostics", copyText)
+                    )
+                    Toast.makeText(context, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Не удалось получить буфер обмена", Toast.LENGTH_SHORT).show()
+                }
             }) {
                 Text("Скопировать")
             }

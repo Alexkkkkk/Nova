@@ -44,9 +44,11 @@ object AutoUpdater {
     private const val KEY_RESULT_MESSAGE = "result_message"
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(5, TimeUnit.MINUTES)
+        // Релизный APK содержит GGUF-модель и весит около 1 ГБ. Тайм-аут
+        // должен учитывать медленный мобильный интернет и паузы CDN GitHub.
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.MINUTES)
+        .callTimeout(30, TimeUnit.MINUTES)
         .build()
 
     data class UpdateInfo(
