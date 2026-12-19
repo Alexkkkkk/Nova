@@ -39,6 +39,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -404,7 +409,10 @@ fun NovaApp(
                     }
                     streaming?.let { partial ->
                         item {
-                            MessageBubble(UiMessage(-1, "assistant", partial))
+                            MessageBubble(
+                                msg = UiMessage(-1, "assistant", partial),
+                                isStreaming = true
+                            )
                         }
                     }
                     if (busy && streaming == null) {
@@ -574,7 +582,8 @@ enum class MessageAction { COPY, SELECT, RETRY, LIKE, DISLIKE, READ_ALOUD, SHARE
 @Composable
 fun MessageBubble(
     msg: UiMessage,
-    onAction: (MessageAction) -> Unit = {}
+    onAction: (MessageAction) -> Unit = {},
+    isStreaming: Boolean = false
 ) {
     val isUser = msg.role == "user"
     var menuOpen by remember { mutableStateOf(false) }
@@ -599,6 +608,8 @@ fun MessageBubble(
             ) {
                 if (isUser) {
                     Text(msg.content)
+                } else if (isStreaming) {
+                    StreamingMarkdownText(msg.content)
                 } else {
                     MarkdownText(msg.content)
                 }
@@ -679,6 +690,21 @@ fun MessageBubble(
             }
         }
     }
+}
+
+@Composable
+private fun StreamingMarkdownText(markdown: String) {
+    val transition = rememberInfiniteTransition(label = "streaming-cursor")
+    val cursorAlpha by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 500),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "streaming-cursor-alpha"
+    )
+    MarkdownText(if (cursorAlpha >= 0.5f) "$markdown▌" else markdown)
 }
 
 @Composable
