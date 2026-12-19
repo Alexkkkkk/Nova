@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.RuntimeSnapshot
 import com.nova.app.RuntimeDiagnostics
+import kotlinx.coroutines.delay
 import com.nova.app.viewmodel.ChatViewModel
 import java.io.File
 
@@ -40,7 +42,14 @@ fun DebugDialog(
     val modelPath by vm.localModelPath.collectAsState()
     val runtime by vm.runtimeSnapshot.collectAsState()
     val aiState by vm.localAiState.collectAsState()
-    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState)
+    val diagnostics by RuntimeDiagnostics.observe(context).collectAsState()
+    LaunchedEffect(Unit) {
+        while (true) {
+            RuntimeDiagnostics.refresh(context)
+            delay(1_000L)
+        }
+    }
+    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics)
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
         "Настоящая локальная модель запущена: ${runtime.backend}."
     } else {
@@ -59,7 +68,7 @@ fun DebugDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "Технический отчёт. $runtimeDescription",
+                    "Live-мониторинг включён · обновление памяти/PSS каждую секунду. $runtimeDescription",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -90,7 +99,8 @@ private fun rememberDebugReport(
     versionName: String,
     modelPath: String,
     runtime: RuntimeSnapshot,
-    aiState: LocalAiState
+    aiState: LocalAiState,
+    diagnostics: RuntimeDiagnostics.Snapshot
 ): String {
     val activityManager = context.getSystemService(ActivityManager::class.java)
     val memoryInfo = ActivityManager.MemoryInfo()
@@ -131,6 +141,9 @@ private fun rememberDebugReport(
         appendLine("process PSS: ${processMemory.totalPss} kB")
         appendLine("device available: ${Formatter.formatFileSize(context, memoryInfo.availMem)}")
         appendLine("low memory: ${memoryInfo.lowMemory}")
+        appendLine("live stage: ${diagnostics.stage}")
+        appendLine("live PSS: ${diagnostics.processPssKb} kB")
+        appendLine("live available: ${diagnostics.availableMb} MB")
         appendLine()
         appendLine(RuntimeDiagnostics.format(context))
     }

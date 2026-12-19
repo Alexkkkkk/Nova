@@ -3,6 +3,8 @@ package com.nova.app
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
@@ -25,6 +27,13 @@ object RuntimeDiagnostics {
     private const val PREFS = "runtime-diagnostics"
     private const val MAX_DETAIL = 600
     private val current = AtomicReference(Snapshot())
+    private val live = MutableStateFlow(Snapshot())
+
+    /** Observable state for the open Debug dialog. */
+    fun observe(context: Context): StateFlow<Snapshot> {
+        if (live.value.updatedAt == 0L) live.value = current(context)
+        return live
+    }
 
     fun mark(
         context: Context,
@@ -35,6 +44,7 @@ object RuntimeDiagnostics {
     ) {
         val snapshot = snapshot(context, stage, detail, model, contextTokens)
         current.set(snapshot)
+        live.value = snapshot
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.edit()
             .putString("previousStage", prefs.getString("stage", ""))
@@ -52,6 +62,20 @@ object RuntimeDiagnostics {
             .putLong("availableMb", snapshot.availableMb)
             .putInt("processPssKb", snapshot.processPssKb)
             .apply()
+    }
+
+    /** Refresh only volatile memory counters without changing the checkpoint stage/time. */
+    fun refresh(context: Context) {
+        val old = current(context)
+        val am = context.getSystemService(ActivityManager::class.java)
+        val memory = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memory)
+        val pss = Debug.MemoryInfo()
+        Debug.getMemoryInfo(pss)
+        live.value = old.copy(
+            availableMb = memory.availMem / 1_000_000L,
+            processPssKb = pss.totalPss
+        )
     }
 
     fun current(context: Context): Snapshot {

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.7 — 2026-12-19
+
+### Live debug
+
+- Debug / диагностика now stays live while the dialog is open: runtime stage,
+  process PSS and available memory refresh every second.
+- Runtime stage transitions are observable without closing the diagnostic window.
+
 ## v0.8.6 — 2026-12-19
 
 ### Auto-update
