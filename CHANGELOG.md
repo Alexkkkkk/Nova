@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.6 — 2026-12-19
+
+### Auto-update
+
+- Fixed APK auto-update for releases containing the bundled GGUF model: the updater
+  now accepts release APKs up to 2 GB instead of rejecting Nova's 1.14 GB package.
+- Added persistent runtime crash checkpoints, safer model replacement and eager JNI
+  session validation to the update baseline.
+
 ## v0.8.5 — 2026-12-19
 
 ### Runtime adaptation
