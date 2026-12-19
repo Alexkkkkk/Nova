@@ -40,6 +40,11 @@ fun DebugDialog(
     val runtime by vm.runtimeSnapshot.collectAsState()
     val aiState by vm.localAiState.collectAsState()
     val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState)
+    val runtimeDescription = if (runtime.native && runtime.backend != null) {
+        "Настоящая локальная модель запущена: ${runtime.backend}."
+    } else {
+        "Нативная модель не запущена: приложение работает на rule-based fallback."
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -53,8 +58,7 @@ fun DebugDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "Технический отчёт. Здесь видно, запущена ли настоящая локальная модель " +
-                        "или приложение работает на fallback.",
+                    "Технический отчёт. $runtimeDescription",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
