@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.11 — 2026-12-19
+
+### Release
+
+- Published the updater timeout and full diagnostic-copy fixes from v0.8.10
+  as the next installable Nova release.
+
 ## v0.8.10 — 2026-12-19
 
 ### Updates and diagnostics
