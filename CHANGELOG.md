@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.14 — 2026-12-19
+
+### AI layers
+
+- Added local AI-layer orchestration for updates, device optimization, confirmed
+  self-learning examples, local synchronization, and full offline autonomy.
+- Added layer status details to Settings so the active behavior is visible.
+- Synchronization writes only an app-private local manifest; chat data is not sent
+  to an external AI service.
+
 ## v0.8.13 — 2026-12-19
 
 ### Agent workspace

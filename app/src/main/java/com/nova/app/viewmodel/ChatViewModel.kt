@@ -7,6 +7,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
+import com.nova.app.ai.AiLayerCoordinator
+import com.nova.app.ai.AiLayerStatus
 import com.nova.app.ai.LlamaCppEngine
 import com.nova.app.ai.LocalAiEngine
 import com.nova.app.ai.LocalAiState
@@ -79,6 +81,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
     private val localRuntime = LocalModelRuntime(app)
+    private val aiLayerCoordinator = AiLayerCoordinator(app)
+    val aiLayers: StateFlow<List<AiLayerStatus>> = aiLayerCoordinator.states
     private val agentExecutor = AgentExecutor(File(app.filesDir, "agent-workspace"))
     private val _agentTasks = MutableStateFlow<List<AgentTask>>(emptyList())
     val agentTasks: StateFlow<List<AgentTask>> = _agentTasks
@@ -140,6 +144,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        aiLayerCoordinator.optimize()
+        aiLayerCoordinator.markUpdate("готов", "проверка обновлений выполняется по запросу")
+        aiLayerCoordinator.synchronizeLocalState()
         // Синхронизируем встроенную модель с настройками сразу при запуске приложения,
         // а не только после первого сообщения. Так UI и ChatViewModel видят один и тот
         // же локальный AI-слой с самого начала. Рантайм также поднимается автоматически:
@@ -147,6 +154,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             ensureBundledModel()
             autoStartBundledRuntime()
+            aiLayerCoordinator.refreshAutonomy(localRuntime.isReady())
         }
     }
 
@@ -512,6 +520,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             dao.insertMemory(MemoryEntity(fact = fact.take(500), createdAt = now, updatedAt = now))
+            aiLayerCoordinator.recordTrainingExample()
+            aiLayerCoordinator.synchronizeLocalState()
             _error.value = "Запомнил локально: ${fact.take(120)}"
         }
     }
@@ -600,6 +610,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         latencyMs = System.currentTimeMillis() - startedAt
                     )
                 )
+                aiLayerCoordinator.recordTrainingExample()
+                aiLayerCoordinator.synchronizeLocalState()
                 dao.touch(cid, System.currentTimeMillis())
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {

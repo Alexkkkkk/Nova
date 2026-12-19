@@ -879,6 +879,7 @@ fun SettingsDialog(
     val localModelPath by vm.localModelPath.collectAsState()
     val githubState by vm.githubState.collectAsState()
     val memories by vm.memories.collectAsState()
+    val aiLayers by vm.aiLayers.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmClearMemory by remember { mutableStateOf(false) }
@@ -945,6 +946,18 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    "Локальные AI-слои",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                aiLayers.forEach { layer ->
+                    Text(
+                        "${layer.kind.title}: ${layer.status} — ${layer.detail}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 FilledTonalButton(
                     onClick = onOpenModelCatalog,
                     modifier = Modifier.fillMaxWidth()
