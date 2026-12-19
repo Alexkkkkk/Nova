@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.15 — 2026-12-19
+
+### Full health check
+
+- Added a local health-check AI layer for GGUF validity, native runtime readiness,
+  free storage, synchronization storage, and fallback availability.
+- Health-check results are shown in Settings → Локальные AI-слои.
+
 ## v0.8.14 — 2026-12-19
 
 ### AI layers

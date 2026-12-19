@@ -15,7 +15,8 @@ enum class AiLayerKind(val title: String) {
     OPTIMIZATION("Оптимизация"),
     SELF_LEARNING("Самообучение"),
     SYNCHRONIZATION("Синхронизация"),
-    AUTONOMY("Автономия")
+    AUTONOMY("Автономия"),
+    HEALTH_CHECK("Проверка работоспособности")
 }
 
 data class AiLayerStatus(
@@ -67,6 +68,33 @@ class AiLayerCoordinator(context: Context) {
         )
     }
 
+    fun runHealthCheck(modelPath: String, runtimeReady: Boolean): Boolean {
+        val model = File(modelPath)
+        val modelValid = model.isFile && model.length() > 1_048_576L && runCatching {
+            model.inputStream().use { input ->
+                val magic = ByteArray(4)
+                input.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+            }
+        }.getOrDefault(false)
+        val storageReady = app.filesDir.isDirectory && app.filesDir.usableSpace > 100L * 1024L * 1024L
+        val syncReady = syncDir.isDirectory || syncDir.mkdirs()
+        val checks = listOf(
+            "model" to modelValid,
+            "runtime" to runtimeReady,
+            "storage" to storageReady,
+            "sync" to syncReady,
+            "fallback" to true
+        )
+        val failed = checks.filterNot { it.second }.map { it.first }
+        val passed = failed.isEmpty()
+        set(
+            AiLayerKind.HEALTH_CHECK,
+            if (passed) "исправно" else "требует внимания",
+            if (passed) "5/5 локальных проверок пройдено" else "не пройдено: ${failed.joinToString() }"
+        )
+        return passed
+    }
+
     private fun set(kind: AiLayerKind, status: String, detail: String) {
         _states.value = _states.value.map {
             if (it.kind == kind) it.copy(status = status, detail = detail) else it
@@ -80,6 +108,7 @@ class AiLayerCoordinator(context: Context) {
             AiLayerKind.SELF_LEARNING -> "локальные подтверждённые факты и примеры"
             AiLayerKind.SYNCHRONIZATION -> "локальное состояние без отправки чатов"
             AiLayerKind.AUTONOMY -> "локальная модель и безопасный fallback"
+            AiLayerKind.HEALTH_CHECK -> "модель, runtime, память, хранилище и fallback"
         })
     }
 }

@@ -155,6 +155,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ensureBundledModel()
             autoStartBundledRuntime()
             aiLayerCoordinator.refreshAutonomy(localRuntime.isReady())
+            aiLayerCoordinator.runHealthCheck(settings.localModelPath, localRuntime.isReady())
         }
     }
 
