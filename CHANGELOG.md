@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.9 — 2026-12-19
+
+### Live layer status
+
+- Debug now shows the active diagnostic layer and latest event above the report.
+- The enabled layer set is visible in the dialog so runtime activity is readable
+  without parsing the full technical timeline.
+
 ## v0.8.8 — 2026-12-19
 
 ### Diagnostic layers

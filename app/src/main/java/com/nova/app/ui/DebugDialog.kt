@@ -44,6 +44,7 @@ fun DebugDialog(
     val aiState by vm.localAiState.collectAsState()
     val diagnostics by RuntimeDiagnostics.observe(context).collectAsState()
     val events by RuntimeDiagnostics.observeEvents().collectAsState()
+    val latestEvent = events.lastOrNull()
     LaunchedEffect(Unit) {
         while (true) {
             RuntimeDiagnostics.refresh(context)
@@ -71,6 +72,22 @@ fun DebugDialog(
                 Text(
                     "Live-мониторинг включён · обновление памяти/PSS каждую секунду. $runtimeDescription",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "● LIVE · активный слой: ${latestEvent?.layer ?: "RUNTIME"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    latestEvent?.let { "${it.stage}: ${it.detail}" }
+                        ?: "Ожидание первого runtime-события",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Слои: APP · MEMORY · MODEL · JNI · GENERATION · IMPORT · UPDATE · RUNTIME",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
