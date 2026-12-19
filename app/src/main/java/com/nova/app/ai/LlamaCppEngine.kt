@@ -135,6 +135,18 @@ class LlamaCppEngine(
         "недоступно: ${t.message ?: t.javaClass.simpleName}"
     }
 
+    /** Eagerly creates the native session so UI never reports a false Ready state. */
+    fun probe(): Boolean = synchronized(lock) {
+        if (!nativeAvailable) return false
+        runCatching {
+            ensureHandle(modelFile!!)
+            true
+        }.onFailure {
+            lastFallbackReason = it.message ?: it.javaClass.simpleName
+            Log.w(TAG, "Native session probe failed", it)
+        }.getOrDefault(false)
+    }
+
     override fun close() {
         synchronized(lock) {
             if (handle != 0L) {

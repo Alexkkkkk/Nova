@@ -1,6 +1,7 @@
 package com.nova.app.ai
 
 import android.content.Context
+import com.nova.app.RuntimeDiagnostics
 import com.nova.app.ai.local.EngineType
 import com.nova.app.ai.local.UnifiedEngine
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -51,6 +54,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     private val _snapshot = MutableStateFlow(RuntimeSnapshot())
     val snapshot: StateFlow<RuntimeSnapshot> = _snapshot.asStateFlow()
     private var current: ModelSpec? = null
+    private val loadMutex = Mutex()
 
     /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
      *  используется, если библиотека Llamatik не поднялась. */
@@ -59,8 +63,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
-    suspend fun initialize(spec: ModelSpec) = withContext(Dispatchers.IO) {
+    suspend fun initialize(spec: ModelSpec) = loadMutex.withLock {
+        withContext(Dispatchers.IO) {
         try {
+            RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
             // Релизный APK уже содержит Qwen2.5-1.5B Q4_K_M. Не скачиваем вторую копию
@@ -68,15 +74,19 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             val file = if (spec.id == "qwen25-15b-q4km" && bundled.isFile &&
                 bundled.length() == spec.sizeBytes
             ) {
+                RuntimeDiagnostics.mark(context, "initialize:model-ready", "using bundled GGUF", bundled.absolutePath)
                 _state.value = LocalAiState.Downloading(1f)
                 bundled
             } else if (manager.isDownloaded(spec)) {
+                RuntimeDiagnostics.mark(context, "initialize:model-ready", "using downloaded model", manager.modelFile(spec).absolutePath)
                 manager.modelFile(spec)
             } else {
+                RuntimeDiagnostics.mark(context, "initialize:download", "downloading model", spec.fileName)
                 manager.download(spec) { _state.value = LocalAiState.Downloading(it) }
             }
 
             val thermal = ThermalScheduler(context).current()
+            RuntimeDiagnostics.mark(context, "initialize:memory-check", "calculating safe context", file.absolutePath, thermal.contextTokens)
             val safeContext = MemoryGuard.fittingContext(context, spec, thermal.contextTokens)
                 ?: error("Модель не помещается даже при context=128: выберите меньшую модель")
             val memory = MemoryGuard.decide(context, spec, safeContext)
@@ -85,12 +95,16 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
-            val ok = engine.loadFile(
+            RuntimeDiagnostics.mark(context, "initialize:llamatik-load", "opening native model", file.absolutePath, safeContext)
+            val ok = runCatching { engine.loadFile(
                 file.absolutePath,
                 spec.toLocalSpec(),
                 useGpu = false,
                 contextTokensOverride = safeContext
-            )
+            ) }.getOrElse {
+                RuntimeDiagnostics.mark(context, "initialize:llamatik-exception", it.message ?: it.javaClass.simpleName, file.absolutePath, safeContext)
+                false
+            }
             if (!ok) {
                 // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
@@ -101,7 +115,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     maxTokens = thermal.maxTokens,
                     fallback = LocalAiEngine()
                 )
-                if (native.nativeAvailable) {
+                RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
+                if (native.nativeAvailable && native.probe()) {
+                    fallbackEngine?.close()
                     fallbackEngine = native
                     current = spec
                     _snapshot.value = RuntimeSnapshot(
@@ -112,8 +128,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         backend = "llama.cpp (JNI)"
                     )
                     _state.value = LocalAiState.Ready(spec)
+                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready", file.absolutePath, safeContext)
                     return@withContext
                 }
+                RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
                 native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
@@ -127,9 +145,12 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 backend = engine.backendName
             )
             _state.value = LocalAiState.Ready(spec)
+            RuntimeDiagnostics.mark(context, "ready:${engine.backendName ?: "native"}", "native runtime ready", file.absolutePath, safeContext)
         } catch (t: Throwable) {
+            RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, current?.fileName ?: spec.fileName)
             _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
             throw t
+        }
         }
     }
 

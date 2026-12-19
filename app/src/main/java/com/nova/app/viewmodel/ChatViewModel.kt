@@ -1,6 +1,7 @@
 package com.nova.app.viewmodel
 
 import android.app.Application
+import com.nova.app.RuntimeDiagnostics
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -227,16 +228,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
                 val target = File(modelsDir, "nova-model.gguf")
-                withContext(Dispatchers.IO) {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Не удалось открыть выбранный файл")
-                }
+                val part = File(modelsDir, "nova-model.gguf.part")
+                // Never overwrite a file that may still be mmap-ed by llama.cpp.
                 closeLocalEngine()
                 localEngineFailedPath = null
                 localRuntime.close()
+                RuntimeDiagnostics.mark(getApplication(), "import:prepare", "closed active runtime before replacing model")
+                withContext(Dispatchers.IO) {
+                    part.delete()
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        part.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Не удалось открыть выбранный файл")
+                    if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
+                    if (target.exists() && !target.delete()) error("Не удалось заменить старую модель")
+                    if (!part.renameTo(target)) error("Не удалось атомарно сохранить модель")
+                }
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
+                RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
                 _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
             } catch (error: Exception) {
                 _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
@@ -551,8 +560,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // на Redmi это приводило к ANR при первом сообщении после неудачного
         // старта native runtime.
         val enriched = withContext(Dispatchers.IO) {
+            RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt and loading GitHub context")
             PromptBudget.fitHistory(enrichWithMemory(enrichExplicitGitHubLink(history)))
         }
+        RuntimeDiagnostics.mark(getApplication(), "generate:dispatch", "dispatching prompt to active runtime")
         if (localRuntime.isReady()) {
                         return localRuntime.generate(enriched)
                 .catch {
@@ -561,6 +572,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     // и на устройстве это выглядело как «не отвечает, потом вылетает».
                     // Отвечаем детерминированным слоем и помечаем путь как нерабочий.
                     localEngineFailedPath = settings.localModelPath
+                    RuntimeDiagnostics.mark(getApplication(), "generate:runtime-failed", it.message ?: "native stream failed")
                     emit(fallbackEngine.generate(enriched))
                 }
                 .flowOn(Dispatchers.Default)
@@ -587,8 +599,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun jniOrFallback(history: List<Pair<String, String>>): String {
         val path = settings.localModelPath
-        if (path.isBlank() || !File(path).isFile) return fallbackEngine.generate(history)
-        if (localEngineFailedPath == path) return fallbackEngine.generate(history)
+        if (path.isBlank() || !File(path).isFile) {
+            RuntimeDiagnostics.mark(getApplication(), "generate:fallback", "model path is empty or missing")
+            return fallbackEngine.generate(history)
+        }
+        if (localEngineFailedPath == path) {
+            RuntimeDiagnostics.mark(getApplication(), "generate:fallback", "native path previously failed", path)
+            return fallbackEngine.generate(history)
+        }
+        RuntimeDiagnostics.mark(getApplication(), "generate:jni", "starting JNI generation", path)
         if (localEngine == null || localEnginePath != path) {
             localEngine?.close()
             localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
@@ -601,8 +620,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // безопасный fallback. Не показываем внутреннюю диагностику как
             // красную ошибку чата и не повторяем неудачную загрузку каждый раз.
             localEngineFailedPath = path
+            RuntimeDiagnostics.mark(getApplication(), "generate:jni-fallback", reason, path)
             android.util.Log.w("ChatViewModel", "GGUF fallback: $reason")
         }
+        RuntimeDiagnostics.mark(getApplication(), "generate:complete", "generation returned", path)
         return result
     }
 

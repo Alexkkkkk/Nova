@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.RuntimeSnapshot
+import com.nova.app.RuntimeDiagnostics
 import com.nova.app.viewmodel.ChatViewModel
 import java.io.File
 
@@ -130,5 +131,7 @@ private fun rememberDebugReport(
         appendLine("process PSS: ${processMemory.totalPss} kB")
         appendLine("device available: ${Formatter.formatFileSize(context, memoryInfo.availMem)}")
         appendLine("low memory: ${memoryInfo.lowMemory}")
+        appendLine()
+        appendLine(RuntimeDiagnostics.format(context))
     }
 }
