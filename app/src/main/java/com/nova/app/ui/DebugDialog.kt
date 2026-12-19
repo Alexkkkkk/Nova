@@ -45,6 +45,7 @@ fun DebugDialog(
     val aiState by vm.localAiState.collectAsState()
     val diagnostics by RuntimeDiagnostics.observe(context).collectAsState()
     val events by RuntimeDiagnostics.observeEvents().collectAsState()
+    val errors by RuntimeDiagnostics.observeErrors(context).collectAsState()
     val latestEvent = events.lastOrNull()
     LaunchedEffect(Unit) {
         while (true) {
@@ -52,9 +53,9 @@ fun DebugDialog(
             delay(1_000L)
         }
     }
-    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events)
+    val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events, errors)
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
-        "Настоящая локальная модель запущена: ${runtime.backend}."
+        "Нативный backend загружен: ${runtime.backend}. Это подтверждает загрузку модели/контекста, но не генерацию токенов; проверьте событие generate:jni-complete после тестового запроса."
     } else {
         "Нативная модель не запущена: приложение работает на rule-based fallback."
     }
@@ -99,6 +100,23 @@ fun DebugDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
+                    "Ошибки и fallback (последние 100): ${errors.size}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (errors.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                )
+                if (errors.isEmpty()) {
+                    Text("Зафиксированных ошибок нет.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    errors.asReversed().forEach { error ->
+                        Text(
+                            "${java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date(error.time))} [${error.layer}] ${error.stage}: ${error.detail}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                Text(
                     report,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace
@@ -132,9 +150,10 @@ private fun rememberDebugReport(
     versionName: String,
     modelPath: String,
     runtime: RuntimeSnapshot,
-        aiState: LocalAiState,
+    aiState: LocalAiState,
     diagnostics: RuntimeDiagnostics.Snapshot,
-    events: List<RuntimeDiagnostics.Event>
+    events: List<RuntimeDiagnostics.Event>,
+    errors: List<RuntimeDiagnostics.Event>
 ): String {
     val activityManager = context.getSystemService(ActivityManager::class.java)
     val memoryInfo = ActivityManager.MemoryInfo()
@@ -182,6 +201,13 @@ private fun rememberDebugReport(
         appendLine("live layers / event timeline:")
         events.takeLast(20).forEach { event ->
             appendLine("${event.time} [${event.layer}] ${event.stage}: ${event.detail}")
+        }
+        appendLine()
+        appendLine("persisted errors / fallback history (latest ${errors.size}):")
+        errors.forEach { event ->
+            val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+                .format(java.util.Date(event.time))
+            appendLine("$time [${event.layer}] ${event.stage}: ${event.detail}")
         }
         appendLine()
         appendLine(RuntimeDiagnostics.format(context))

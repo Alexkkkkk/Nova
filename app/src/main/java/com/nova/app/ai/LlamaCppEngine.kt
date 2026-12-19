@@ -78,6 +78,7 @@ class LlamaCppEngine(
         get() = libraryLoadError == null && modelFile != null
 
     override fun generate(messages: List<Pair<String, String>>): String {
+        lastFallbackReason = null
         if (messages.isEmpty()) return fallback.generate(messages)
 
         val file = modelFile
@@ -106,7 +107,11 @@ class LlamaCppEngine(
                     topK,
                     topP,
                     null
-                ).ifBlank { fallback.generate(messages) }
+                ).also { output ->
+                    if (output.isBlank()) {
+                        throw IllegalStateException("llama.cpp завершил генерацию без токенов")
+                    }
+                }
             } catch (t: Throwable) {
                 lastFallbackReason = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "Нативная генерация не удалась, откат к локальному слою", t)
@@ -121,33 +126,58 @@ class LlamaCppEngine(
 
     /** Поток токенов JNI; отмена coroutine останавливает native-цикл на следующем шаге. */
     fun generateStream(messages: List<Pair<String, String>>): Flow<String> = channelFlow {
+        lastFallbackReason = null
         val file = modelFile
         if (messages.isEmpty()) return@channelFlow
         if (libraryLoadError != null || file == null) {
-            send(fallback.generate(messages))
-            return@channelFlow
+            val reason = libraryLoadError?.let { "нативная библиотека недоступна: $it" }
+                ?: "файл модели не найден: ${modelPath ?: "путь не задан"}"
+            lastFallbackReason = reason
+            throw IllegalStateException(reason)
         }
         val prompt = LlamaPrompt.render(messages, systemPrompt, template)
+        val producer = this@channelFlow
         val nativeJob = launch(Dispatchers.Default) {
+            var failure: Throwable? = null
             try {
                 synchronized(lock) {
                     val sessionHandle = ensureHandle(file)
                     generationHandle = sessionHandle
                     try {
-                        nativeGenerate(
+                        val streamed = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val result = nativeGenerate(
                             sessionHandle, prompt, maxTokens, temperature, topK, topP,
-                            TokenCallback { token -> trySend(token) }
+                            TokenCallback { token ->
+                                if (token.isNotEmpty()) {
+                                    streamed.set(true)
+                                    producer.trySend(token)
+                                }
+                            }
                         )
+                        // Some builds/backends may return a valid final string without
+                        // invoking the callback. Preserve that result instead of hanging
+                        // until ChatViewModel's 180-second timeout.
+                        if (!streamed.get()) {
+                            if (result.isBlank()) {
+                                throw IllegalStateException("llama.cpp завершил генерацию без токенов")
+                            }
+                            producer.trySend(result)
+                        }
                     } finally {
                         generationHandle = 0L
                     }
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
+                failure = cancel
             } catch (t: Throwable) {
                 lastFallbackReason = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "Потоковая JNI-генерация не удалась", t)
-                trySend(fallback.generate(messages))
+                failure = t
+            } finally {
+                generationHandle = 0L
+                // Closing the producer is essential: awaitClose below is only for
+                // cancellation cleanup, not a wait for a separate callback to finish.
+                producer.close(failure)
             }
         }
         awaitClose {
@@ -191,7 +221,7 @@ class LlamaCppEngine(
         }.onFailure {
             lastFallbackReason = it.message ?: it.javaClass.simpleName
             Log.w(TAG, "Native session probe failed", it)
-        }.getOrDefault(false)
+        }.onSuccess { lastFallbackReason = null }.getOrDefault(false)
     }
 
     override fun close() {

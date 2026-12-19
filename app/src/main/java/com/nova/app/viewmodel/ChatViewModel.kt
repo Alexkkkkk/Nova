@@ -590,14 +590,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 true
             } ?: false
             if (!completed) {
-                RuntimeDiagnostics.mark(getApplication(), "generate:timeout", "native generation exceeded timeout")
+                val timeoutMessage = "Нативная модель не завершила генерацию за 180 секунд. Ниже показан ответ резервного режима, не ответ Qwen."
+                RuntimeDiagnostics.mark(getApplication(), "generate:timeout", timeoutMessage)
                 sb.clear()
-                sb.append(fallbackEngine.generate(history))
+                sb.append(timeoutMessage).append("\n\n").append(fallbackEngine.generate(history))
                 _streaming.value = sb.toString()
             }
             if (sb.isEmpty()) {
-                // Ни один рантайм не поднялся — детерминированный fallback без модели.
-                sb.append(fallbackEngine.generate(history))
+                // Ни один рантайм не поднялся — явно обозначаем fallback, не выдавая
+                // rule-based ответ за результат Qwen.
+                val fallbackNotice = "Нативная модель не вернула токены. Ниже показан ответ резервного режима, не ответ Qwen."
+                RuntimeDiagnostics.mark(getApplication(), "generate:empty", fallbackNotice)
+                sb.append(fallbackNotice).append("\n\n").append(fallbackEngine.generate(history))
                 _streaming.value = sb.toString()
             }
             if (sb.isNotEmpty()) {
@@ -614,10 +618,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 dao.touch(cid, System.currentTimeMillis())
+                RuntimeDiagnostics.mark(getApplication(), "generate:response-saved", "response saved; streamed tokens=${TokenEstimator.estimate(sb.toString())}")
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {
+            RuntimeDiagnostics.mark(
+                getApplication(),
+                "generate:exception",
+                error.message ?: error.javaClass.simpleName,
+                settings.localModelPath
+            )
             _error.value = error.message ?: "Не удалось получить ответ локальной модели"
         } finally {
             _streaming.value = null
@@ -652,8 +663,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     // и на устройстве это выглядело как «не отвечает, потом вылетает».
                     // Отвечаем детерминированным слоем и помечаем путь как нерабочий.
                     localEngineFailedPath = settings.localModelPath
-                    RuntimeDiagnostics.mark(getApplication(), "generate:runtime-failed", it.message ?: "native stream failed")
-                    emit(fallbackEngine.generate(enriched))
+                    val reason = it.message ?: "native stream failed"
+                    RuntimeDiagnostics.mark(getApplication(), "generate:runtime-failed", reason)
+                    emit("Не удалось получить ответ Qwen через JNI: $reason. Ниже показан ответ резервного режима.\n\n" + fallbackEngine.generate(enriched))
                 }
                 .flowOn(Dispatchers.Default)
         }

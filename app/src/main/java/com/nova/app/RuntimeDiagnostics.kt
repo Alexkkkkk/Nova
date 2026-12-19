@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Debug
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
@@ -34,9 +36,14 @@ object RuntimeDiagnostics {
     private const val PREFS = "runtime-diagnostics"
     private const val MAX_DETAIL = 600
     private const val MAX_EVENTS = 40
+    private const val MAX_ERRORS = 100
+    private const val ERROR_HISTORY_KEY = "errorHistory"
     private val current = AtomicReference(Snapshot())
     private val live = MutableStateFlow(Snapshot())
     private val events = MutableStateFlow<List<Event>>(emptyList())
+    private val errors = MutableStateFlow<List<Event>>(emptyList())
+    private val errorLock = Any()
+    @Volatile private var errorsLoaded = false
 
     /** Observable state for the open Debug dialog. */
     fun observe(context: Context): StateFlow<Snapshot> {
@@ -45,6 +52,17 @@ object RuntimeDiagnostics {
     }
 
     fun observeEvents(): StateFlow<List<Event>> = events
+
+    /** Recent failures and fallback causes, retained across app process restarts. */
+    fun observeErrors(context: Context): StateFlow<List<Event>> {
+        synchronized(errorLock) {
+            if (!errorsLoaded) {
+                errors.value = readErrors(context)
+                errorsLoaded = true
+            }
+        }
+        return errors
+    }
 
     fun mark(
         context: Context,
@@ -56,13 +74,15 @@ object RuntimeDiagnostics {
         val snapshot = snapshot(context, stage, detail, model, contextTokens)
         current.set(snapshot)
         live.value = snapshot
-        events.value = (events.value + Event(
+        val event = Event(
             time = snapshot.updatedAt,
             layer = layerFor(stage),
             stage = snapshot.stage,
             detail = snapshot.detail
-        )).takeLast(MAX_EVENTS)
+        )
+        events.value = (events.value + event).takeLast(MAX_EVENTS)
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (isErrorEvent(event)) persistError(event, context, prefs)
         prefs.edit()
             .putString("previousStage", prefs.getString("stage", ""))
             .putString("previousDetail", prefs.getString("detail", ""))
@@ -131,6 +151,54 @@ object RuntimeDiagnostics {
             if (s.availableMb > 0) appendLine("checkpoint available: ${s.availableMb} MB")
             if (s.processPssKb > 0) appendLine("checkpoint process PSS: ${s.processPssKb} kB")
         }.trimEnd()
+    }
+
+    private fun isErrorEvent(event: Event): Boolean {
+        val stage = event.stage.lowercase()
+        val detail = event.detail.lowercase()
+        val stageMarkers = listOf("failed", "failure", "error", "exception", "fallback", "timeout", "empty", "oom", "crash")
+        val detailMarkers = listOf("ошиб", "не смог", "не удалось", "failed", "exception", "outofmemory", "out of memory")
+        return stageMarkers.any(stage::contains) || detailMarkers.any(detail::contains)
+    }
+
+    private fun persistError(event: Event, context: Context, prefs: android.content.SharedPreferences) {
+        synchronized(errorLock) {
+            if (!errorsLoaded) {
+                errors.value = readErrors(context)
+                errorsLoaded = true
+            }
+            val updated = (errors.value + event).takeLast(MAX_ERRORS)
+            errors.value = updated
+            val json = JSONArray().apply {
+                updated.forEach { item ->
+                    put(JSONObject()
+                        .put("time", item.time)
+                        .put("layer", item.layer)
+                        .put("stage", item.stage)
+                        .put("detail", item.detail))
+                }
+            }
+            prefs.edit().putString(ERROR_HISTORY_KEY, json.toString()).apply()
+        }
+    }
+
+    private fun readErrors(context: Context): List<Event> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(ERROR_HISTORY_KEY, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    add(Event(
+                        time = item.optLong("time"),
+                        layer = item.optString("layer", "RUNTIME"),
+                        stage = item.optString("stage", "error"),
+                        detail = item.optString("detail", "")
+                    ))
+                }
+            }.takeLast(MAX_ERRORS)
+        }.getOrDefault(emptyList())
     }
 
     private fun snapshot(

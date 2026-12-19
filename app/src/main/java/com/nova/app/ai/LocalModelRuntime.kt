@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -157,7 +160,38 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Стриминг ответа по истории диалога. */
     fun generate(messages: List<Pair<String, String>>): Flow<String> {
         val fallback = fallbackEngine
-        if (fallback != null) return fallback.generateStream(messages).flowOn(Dispatchers.Default)
+        if (fallback != null) {
+            val startedAt = System.currentTimeMillis()
+            var emittedChars = 0
+            RuntimeDiagnostics.mark(context, "generate:jni-start", "starting JNI token generation", current?.fileName ?: "")
+            return fallback.generateStream(messages)
+            .onEach { emittedChars += it.length }
+            .onCompletion { cause ->
+                if (cause == null) {
+                    RuntimeDiagnostics.mark(
+                        context,
+                        "generate:jni-complete",
+                        "JNI stream completed; chars=$emittedChars; elapsedMs=${System.currentTimeMillis() - startedAt}",
+                        current?.fileName ?: ""
+                    )
+                }
+            }
+            .catch { error ->
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    val reason = fallback.lastFallbackReason ?: error.message ?: error.javaClass.simpleName
+                    RuntimeDiagnostics.mark(context, "generate:jni-failed", reason, current?.fileName ?: "")
+                    // Do not report the failed JNI instance as ready or retry it on
+                    // every subsequent message. ChatViewModel will show an explicit
+                    // fallback notice and use its deterministic engine for this turn.
+                    if (fallbackEngine === fallback) {
+                        fallbackEngine = null
+                        fallback.close()
+                    }
+                }
+                throw error
+            }
+            .flowOn(Dispatchers.Default)
+        }
         return if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
         else engine.streamChat(messages).flowOn(Dispatchers.Default)
     }

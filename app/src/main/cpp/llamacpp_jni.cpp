@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <atomic>
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -198,7 +199,26 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
+    if (n_prompt >= context_size) {
+        const std::string message = "LlamaCppEngine: prompt занял " + std::to_string(n_prompt) +
+            " токенов при n_ctx=" + std::to_string(context_size) + "; сократите историю/контекст";
+        throw_illegal_state(env, message.c_str());
+        return nullptr;
+    }
+    // Keep at least one position for generation and never send more decoded
+    // tokens than the context can hold (the old loop could overrun n_ctx).
+    const int generation_limit = std::min(max_tokens, context_size - n_prompt);
+    if (generation_limit <= 0) {
+        throw_illegal_state(env, "LlamaCppEngine: в контексте не осталось места для ответа");
+        return nullptr;
+    }
+
     llama_sampler* sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (sampler == nullptr) {
+        throw_illegal_state(env, "LlamaCppEngine: не удалось создать sampler");
+        return nullptr;
+    }
     if (top_k > 0) {
         llama_sampler_chain_add(sampler, llama_sampler_init_top_k(top_k));
     }
@@ -213,10 +233,17 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
 
     llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     int decoded = 0;
-    while (decoded < max_tokens && !session->cancel_generation.load()) {
-        if (llama_decode(session->ctx, batch) != 0) {
-            NOVA_LOGW("llama_decode failed на шаге %d", decoded);
-            break;
+    while (decoded < generation_limit && !session->cancel_generation.load()) {
+        const int decode_status = llama_decode(session->ctx, batch);
+        if (decode_status != 0) {
+            llama_sampler_free(sampler);
+            const std::string message = "LlamaCppEngine: llama_decode завершился с кодом " +
+                std::to_string(decode_status) + " на шаге " + std::to_string(decoded) +
+                " (prompt_tokens=" + std::to_string(n_prompt) +
+                ", n_ctx=" + std::to_string(context_size) + ")";
+            NOVA_LOGW("%s", message.c_str());
+            throw_illegal_state(env, message.c_str());
+            return nullptr;
         }
 
         llama_token id = llama_sampler_sample(sampler, session->ctx, -1);
