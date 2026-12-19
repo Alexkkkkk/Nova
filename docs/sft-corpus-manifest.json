@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "/tmp/nova-docs-corpus.jsonl",
+  "corpus": "corpus/nova-docs.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
