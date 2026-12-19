@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "/tmp/corpus.jsonl",
+  "corpus": "/tmp/nova-docs.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 237,
+  "dialogues": 240,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "4c33db45d49f9269d1f1cb56995df05a31789c95f58a1c5c8f2e685a786b1bdf",
-      "chars": 21362
+      "sha256": "d75d86dd88171cd28b4e881bbdcd12e9975e1b163d7643c59d6cd70148a87cdc",
+      "chars": 21667
     },
     {
       "source": "CONTRIBUTING.md",
@@ -48,8 +48,8 @@
     },
     {
       "source": "docs/device-testing.md",
-      "sha256": "d20f356999edf9d916d8c717c24feb07ad878750a93544dc0974c81db6a77b18",
-      "chars": 3759
+      "sha256": "ba5e7e3f70fab055e07f97f14804737cf747bb0111f067041303da92f8cfc9ba",
+      "chars": 4248
     },
     {
       "source": "docs/github-integration.md",
@@ -78,8 +78,8 @@
     },
     {
       "source": "docs/memory-research-qwen15b-1.5gb.md",
-      "sha256": "37985faea142c9babc61e5be6c57ce515c61fbc42ecaba089840d9f2de5c7477",
-      "chars": 5507
+      "sha256": "bab7196035b1f4149954270451f1bdd2fab8405b3060e0b0a49fa5c3506df289",
+      "chars": 6411
     },
     {
       "source": "docs/mobile-inference.md",

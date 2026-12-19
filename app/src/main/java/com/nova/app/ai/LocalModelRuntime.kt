@@ -94,7 +94,13 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             if (!ok) {
                 // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
-                val native = LlamaCppEngine(modelPath = file.absolutePath, fallback = LocalAiEngine())
+                val native = LlamaCppEngine(
+                    modelPath = file.absolutePath,
+                    threads = thermal.threads,
+                    contextTokens = safeContext,
+                    maxTokens = thermal.maxTokens,
+                    fallback = LocalAiEngine()
+                )
                 if (native.nativeAvailable) {
                     fallbackEngine = native
                     current = spec

@@ -16,6 +16,8 @@ import java.io.File
  *  - ошибка внутри nativeInit/nativeGenerate → откат на [fallback].
  * Причина последнего отката доступна через [lastFallbackReason], а полная сводка — [describe].
  * Приложение никогда не падает из-за отсутствия библиотеки или модели.
+ * Параметры threads/contextTokens/maxTokens задаются [LocalModelRuntime] после
+ * проверки MemoryGuard и ThermalScheduler, поэтому JNI-путь не обходит адаптацию.
  *
  * Нативная часть находится в `app/src/main/cpp/` и собирается по умолчанию
  * (`nova.enableNative=true`); stub-режим включается только явно через

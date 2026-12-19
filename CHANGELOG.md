@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.8.5 — 2026-12-19
+
+### Runtime adaptation
+
+- Passed the MemoryGuard/ThermalScheduler-selected thread count, context size and
+  generation limit into the llama.cpp JNI fallback path; both native paths now use
+  the same memory and thermal adaptation instead of silently reverting to 2048 context.
+- Debug diagnostics now describe the active native backend truthfully and identify
+  the rule-based fallback only when native inference is unavailable.
+
+### Real-device benchmark
+
+- Confirmed on Xiaomi 2201117TG, Android 13/API 33: Qwen2.5-1.5B Q4_K_M,
+  llama.cpp (JNI), `native=true`, `allow=true`, 2163 MB available, 1544 MB
+  estimated required, and 1688133 kB process PSS.
+- The 1.5 GB peak target is not yet proven: this run is approximately 1.61 GiB
+  PSS. The result is recorded as a successful native run, not as a claim that the
+  strict memory target has been reached.
+
 ## v0.8.4 — 2026-12-19
 
 ### App diagnostics and UX

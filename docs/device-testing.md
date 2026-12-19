@@ -69,6 +69,15 @@ Android:               (версия)
 
 ## Известные ограничения
 
+## Подтверждённый benchmark
+
+На Xiaomi 2201117TG с Android 13/API 33 подтверждён запуск Qwen2.5-1.5B
+Q4_K_M через `llama.cpp (JNI)`: `native=true`, `allow=true`, доступно 2163 MB,
+оценка MemoryGuard 1544 MB, process PSS 1688133 kB, `low_memory=false`.
+Это подтверждает рабочий native inference, но не достижение строгой цели 1,5 ГБ:
+измеренный PSS примерно 1,61 GiB. После версии 0.8.5 JNI fallback получает те же
+параметры потоков, контекста и лимита ответа, что и основной native-путь.
+
 - PROTEUS — исследовательский PyTorch-модуль, к Android-инференсу не подключён
   (см. `docs/proteus.md`).
 - Коннекторы кроме GitHub и Google Colab в офлайн-сборке не активны.
