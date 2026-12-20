@@ -126,7 +126,7 @@ private fun DiagnosticResultView(result: ModelDiagnosticResult) {
             style = MaterialTheme.typography.labelLarge
         )
         Text("Этап: ${result.stage}. ${result.reason}", style = MaterialTheme.typography.bodySmall)
-    if (timings.isNotEmpty()) Text(timings, style = MaterialTheme.typography.bodySmall)
+        if (timings.isNotEmpty()) Text(timings, style = MaterialTheme.typography.bodySmall)
         val config = buildString {
             result.backend?.let { append("backend=$it") }
             result.threads?.let { if (isNotEmpty()) append(" · "); append("threads=$it") }
