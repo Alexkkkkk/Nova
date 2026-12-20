@@ -326,6 +326,15 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeVulkanAvailable(JNIEnv* /* env */, job
 #endif
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nova_app_ai_LlamaCppEngine_nativeFlashAttnSupported(JNIEnv* /* env */, jobject /* thiz */) {
+#if defined(NOVA_WITH_LLAMACPP)
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     JNIEnv* env, jobject /* thiz */, jlong handle,

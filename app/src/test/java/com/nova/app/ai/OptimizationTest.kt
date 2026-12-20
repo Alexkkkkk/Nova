@@ -60,4 +60,9 @@ class OptimizationTest {
     fun cacheQuantizationRequiresFlashAttention() {
         InferenceProfile(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = false)
     }
+
+    @Test fun memorySaverRoundTripsThroughJson() {
+        val restored = InferenceProfile.fromJson(InferenceProfile.MEMORY_SAVER.toJson())
+        assertEquals(InferenceProfile.MEMORY_SAVER, restored)
+    }
 }

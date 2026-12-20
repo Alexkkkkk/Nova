@@ -26,7 +26,29 @@ data class InferenceProfile(
     }.toString()
 
     companion object {
+        fun fromJson(value: String): InferenceProfile {
+            val json = JSONObject(value)
+            return InferenceProfile(
+                threads = json.optInt("threads", 2),
+                batch = json.optInt("batch", 128),
+                microBatch = json.optInt("microBatch", 128),
+                context = json.optInt("context", 1024),
+                gpuLayers = json.optInt("gpuLayers", 0),
+                flashAttention = json.optBoolean("flashAttention", true),
+                cacheTypeK = json.optString("cacheTypeK", "q8_0"),
+                cacheTypeV = json.optString("cacheTypeV", "q8_0"),
+                useMmap = json.optBoolean("useMmap", true)
+            )
+        }
+
         val SAFE_BASELINE = InferenceProfile()
+        val MEMORY_SAVER = InferenceProfile(
+            context = 512,
+            cacheTypeK = "q8_0",
+            cacheTypeV = "q8_0",
+            flashAttention = true,
+            useMmap = true
+        )
         val SNAPDRAGON_680 = InferenceProfile(threads = 2, batch = 64, microBatch = 64)
     }
 }
@@ -106,18 +128,7 @@ class ProfileStore(context: Context) {
 
     fun load(modelHash: String): InferenceProfile? = prefs.getString(key(modelHash), null)
         ?.let { encoded ->
-            runCatching {
-                val json = JSONObject(encoded)
-                InferenceProfile(
-                    threads = json.getInt("threads"), batch = json.getInt("batch"),
-                    microBatch = json.getInt("microBatch"), context = json.getInt("context"),
-                    gpuLayers = json.optInt("gpuLayers", 0),
-                    flashAttention = json.optBoolean("flashAttention", true),
-                    cacheTypeK = json.optString("cacheTypeK", "q8_0"),
-                    cacheTypeV = json.optString("cacheTypeV", "q8_0"),
-                    useMmap = json.optBoolean("useMmap", true)
-                )
-            }.getOrNull()
+            runCatching { InferenceProfile.fromJson(encoded) }.getOrNull()
         }
 
     fun save(modelHash: String, profile: InferenceProfile) {

@@ -233,6 +233,9 @@ class LlamaCppEngine(
     val isVulkanAvailable: Boolean
         get() = runCatching { libraryLoadError == null && nativeVulkanAvailable() }.getOrDefault(false)
 
+    val isFlashAttentionSupported: Boolean
+        get() = runCatching { libraryLoadError == null && nativeFlashAttnSupported() }.getOrDefault(false)
+
     /** Recreates the context with the requested KV-cache types. mmap is load-time only. */
     fun applyMemoryProfile(profile: InferenceProfile): Boolean = synchronized(lock) {
         SafetyGuard.requireSafe(profile)
@@ -302,6 +305,8 @@ class LlamaCppEngine(
     ): Int
 
     private external fun nativeVulkanAvailable(): Boolean
+
+    private external fun nativeFlashAttnSupported(): Boolean
 
     private external fun nativeApplyKvCache(
         handle: Long, cacheTypeK: String, cacheTypeV: String,
