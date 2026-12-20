@@ -306,7 +306,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val applied = localRuntime.applyMemorySaver()
                 _optimizationState.value = if (applied) {
                     OptimizationUiState(
-                        message = "MEMORY_SAVER применён: context=512, KV-cache q8_0"
+                        message = "MEMORY_SAVER применён: context=512, mmap; KV q8_0 активен в JNI-бэкенде"
                     )
                 } else {
                     OptimizationUiState(error = "Локальный рантайм не готов")
