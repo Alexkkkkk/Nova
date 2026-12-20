@@ -79,6 +79,8 @@ class ThermalScheduler(context: Context) {
     private companion object {
         const val DEFAULT_CONTEXT = 1024
         const val DEFAULT_BATCH = 128
+        const val SNAPDRAGON_680_THREADS = 4
+        const val SNAPDRAGON_680_BATCH = 128
     }
 
     fun current(): InferenceParams {
@@ -95,7 +97,7 @@ class ThermalScheduler(context: Context) {
             status >= PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.85f ->
                 InferenceParams(2, 512, 1536, 128)
             deviceProfile == "snapdragon-680" ->
-                InferenceParams(2, 192, DEFAULT_CONTEXT, 64)
+                InferenceParams(SNAPDRAGON_680_THREADS, 192, DEFAULT_CONTEXT, SNAPDRAGON_680_BATCH)
             headroom >= 0.70f -> InferenceParams(3, 768, DEFAULT_CONTEXT, DEFAULT_BATCH)
             else -> InferenceParams(4, 1024, DEFAULT_CONTEXT, DEFAULT_BATCH)
         }

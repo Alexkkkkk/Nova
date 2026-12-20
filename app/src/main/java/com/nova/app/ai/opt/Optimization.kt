@@ -5,6 +5,8 @@ import org.json.JSONObject
 import java.io.File
 
 /** Parameters that require a native context reload when changed. */
+const val KV_CACHE_Q8_0 = "q8_0"
+
 data class InferenceProfile(
     val threads: Int = 2,
     val batch: Int = 128,
@@ -12,8 +14,8 @@ data class InferenceProfile(
     val context: Int = 1024,
     val gpuLayers: Int = 0,
     val flashAttention: Boolean = true,
-    val cacheTypeK: String = "q8_0",
-    val cacheTypeV: String = "q8_0",
+    val cacheTypeK: String = KV_CACHE_Q8_0,
+    val cacheTypeV: String = KV_CACHE_Q8_0,
     val useMmap: Boolean = true
 ) {
     init { SafetyGuard.requireSafe(this) }
@@ -35,8 +37,8 @@ data class InferenceProfile(
                 context = json.optInt("context", 1024),
                 gpuLayers = json.optInt("gpuLayers", 0),
                 flashAttention = json.optBoolean("flashAttention", true),
-                cacheTypeK = json.optString("cacheTypeK", "q8_0"),
-                cacheTypeV = json.optString("cacheTypeV", "q8_0"),
+                cacheTypeK = json.optString("cacheTypeK", KV_CACHE_Q8_0),
+                cacheTypeV = json.optString("cacheTypeV", KV_CACHE_Q8_0),
                 useMmap = json.optBoolean("useMmap", true)
             )
         }
@@ -44,12 +46,14 @@ data class InferenceProfile(
         val SAFE_BASELINE = InferenceProfile()
         val MEMORY_SAVER = InferenceProfile(
             context = 512,
-            cacheTypeK = "q8_0",
-            cacheTypeV = "q8_0",
+            cacheTypeK = KV_CACHE_Q8_0,
+            cacheTypeV = KV_CACHE_Q8_0,
             flashAttention = true,
             useMmap = true
         )
-        val SNAPDRAGON_680 = InferenceProfile(threads = 2, batch = 64, microBatch = 64)
+        // Redmi Note 11 / SM6225. This is not a Snapdragon 778 alias.
+        val SNAPDRAGON_680 = InferenceProfile(threads = 4, batch = 128, microBatch = 128)
+
     }
 }
 

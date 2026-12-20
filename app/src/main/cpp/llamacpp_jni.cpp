@@ -42,6 +42,8 @@ struct Session {
     int context_tokens = 2048;
     int batch_size = 128;
     int micro_batch_size = 128;
+    std::string cache_type_k = "q8_0";
+    std::string cache_type_v = "q8_0";
     bool flash_attention = true;
     bool use_mmap = true;
     std::mutex mu;
@@ -257,7 +259,10 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
         return 0;
     }
 
-    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d, batch=%d", path.c_str(), session->threads, session->context_tokens, session->batch_size);
+    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d, batch=%d, kv_k=%s, kv_v=%s, flash_attn=%s, mmap=%s",
+              path.c_str(), session->threads, session->context_tokens, session->batch_size,
+              session->cache_type_k.c_str(), session->cache_type_v.c_str(),
+              session->flash_attention ? "true" : "auto", session->use_mmap ? "true" : "false");
     return register_session(std::move(session));
 #else
     NOVA_LOGW("nativeInit вызван в stub-сборке (%s)", path.c_str());
@@ -376,6 +381,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     }
     if (session->ctx != nullptr) llama_free(session->ctx);
     session->ctx = replacement;
+    session->cache_type_k = type_k;
+    session->cache_type_v = type_v;
     session->flash_attention = flash_attention == JNI_TRUE;
     return 0;
 #else

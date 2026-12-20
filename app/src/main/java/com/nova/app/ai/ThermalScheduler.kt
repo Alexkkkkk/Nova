@@ -24,6 +24,8 @@ class ThermalScheduler(context: Context) {
     private companion object {
         const val DEFAULT_CONTEXT = 1024
         const val DEFAULT_BATCH = 128
+        const val SNAPDRAGON_680_THREADS = 4
+        const val SNAPDRAGON_680_BATCH = 128
     }
 
     fun current(): InferenceParams {
@@ -39,7 +41,12 @@ class ThermalScheduler(context: Context) {
         val result = when {
             status >= PowerManager.THERMAL_STATUS_SEVERE || value >= 0.95f -> InferenceParams(1, 128, 1024, 64)
             status >= PowerManager.THERMAL_STATUS_MODERATE || value >= 0.85f -> InferenceParams(2, 192, 1536, 128)
-            deviceProfile == "snapdragon-680" -> InferenceParams(2, 192, DEFAULT_CONTEXT, 64)
+            // SM6225 (Snapdragon 680) has four performance cores. The old 2/64
+            // profile produced a ~60 s first chunk on the target Redmi Note 11.
+            // Keep the conservative context, but do not artificially underuse CPU.
+            deviceProfile == "snapdragon-680" -> InferenceParams(
+                SNAPDRAGON_680_THREADS, 192, DEFAULT_CONTEXT, SNAPDRAGON_680_BATCH
+            )
             value >= 0.70f -> InferenceParams(3, 256, DEFAULT_CONTEXT, DEFAULT_BATCH)
             else -> InferenceParams(4, 256, DEFAULT_CONTEXT, DEFAULT_BATCH)
         }
