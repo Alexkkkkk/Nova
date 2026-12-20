@@ -123,7 +123,6 @@ class ModelDiagnosticsRunner(
             }
 
             stage("quality-тест: содержательный ответ")
-            runtime.resetSession()
             var qualityChars = 0
             withTimeout(90_000L) {
                 runtime.generate(listOf("user" to "Объясни одним коротким предложением, зачем нужен кеш данных.")).collect { chunk ->
