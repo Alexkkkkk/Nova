@@ -15,7 +15,14 @@ data class ModelDiagnosticResult(
     val loadMs: Long = 0,
     val firstChunkMs: Long = -1,
     val elapsedMs: Long = 0,
-    val outputChars: Int = 0
+    val outputChars: Int = 0,
+    val backend: String? = null,
+    val threads: Int? = null,
+    val batchSize: Int? = null,
+    val contextTokens: Int? = null,
+    val pssKb: Long = 0,
+    val availableMb: Long? = null,
+    val requiredMb: Long? = null
 ) {
     enum class Status { PASS, FAIL, TIMEOUT, SKIPPED }
 }
@@ -100,20 +107,33 @@ class ModelDiagnosticsRunner(
                 return failure(spec, "load", runtimeFailure(spec), started, loadMs)
             }
 
-            stage("smoke-тест генерации")
+            val snapshot = runtime.snapshot.value
+            stage("smoke-тест: короткий ответ")
             val generationStarted = System.currentTimeMillis()
             withTimeout(90_000L) {
-                runtime.generate(listOf("user" to "Ответь только: OK"))
-                    .collect { chunk ->
-                        if (chunk.isNotEmpty()) {
-                            if (firstChunkMs < 0) firstChunkMs = System.currentTimeMillis() - generationStarted
-                            outputChars += chunk.length
-                        }
+                runtime.generate(listOf("user" to "Ответь только: OK")).collect { chunk ->
+                    if (chunk.isNotEmpty()) {
+                        if (firstChunkMs < 0) firstChunkMs = System.currentTimeMillis() - generationStarted
+                        outputChars += chunk.length
                     }
+                }
             }
-            val elapsed = System.currentTimeMillis() - started
             if (outputChars == 0) {
-                failure(spec, "generation", "движок завершил поток без непустого ответа", started, loadMs, firstChunkMs, outputChars)
+                return failure(spec, "generation", "движок завершил поток без непустого ответа", started, loadMs, firstChunkMs, outputChars)
+            }
+
+            stage("quality-тест: содержательный ответ")
+            runtime.resetSession()
+            var qualityChars = 0
+            withTimeout(90_000L) {
+                runtime.generate(listOf("user" to "Объясни одним коротким предложением, зачем нужен кеш данных.")).collect { chunk ->
+                    if (chunk.isNotEmpty()) qualityChars += chunk.length
+                }
+            }
+            outputChars += qualityChars
+            val elapsed = System.currentTimeMillis() - started
+            if (qualityChars < 8) {
+                failure(spec, "quality", "ответ слишком короткий (${qualityChars} символов): возможен EOS/chat-template баг", started, loadMs, firstChunkMs, outputChars)
             } else {
                 ModelDiagnosticResult(
                     modelId = spec.id,
@@ -125,7 +145,14 @@ class ModelDiagnosticsRunner(
                     loadMs = loadMs,
                     firstChunkMs = firstChunkMs,
                     elapsedMs = elapsed,
-                    outputChars = outputChars
+                    outputChars = outputChars,
+                    backend = snapshot.backend,
+                    threads = snapshot.inference?.threads,
+                    batchSize = snapshot.inference?.batchSize,
+                    contextTokens = snapshot.inference?.contextTokens,
+                    pssKb = snapshot.pssKb,
+                    availableMb = snapshot.memory?.availableMb,
+                    requiredMb = snapshot.memory?.requiredMb
                 )
             }
         } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
@@ -156,7 +183,14 @@ class ModelDiagnosticsRunner(
         loadMs = loadMs,
         firstChunkMs = firstChunkMs,
         elapsedMs = System.currentTimeMillis() - started,
-        outputChars = outputChars
+        outputChars = outputChars,
+        backend = runtime.snapshot.value.backend,
+        threads = runtime.snapshot.value.inference?.threads,
+        batchSize = runtime.snapshot.value.inference?.batchSize,
+        contextTokens = runtime.snapshot.value.inference?.contextTokens,
+        pssKb = runtime.snapshot.value.pssKb,
+        availableMb = runtime.snapshot.value.memory?.availableMb,
+        requiredMb = runtime.snapshot.value.memory?.requiredMb
     )
 
     private fun runtimeFailure(spec: ModelSpec): String = when (val state = runtime.state.value) {

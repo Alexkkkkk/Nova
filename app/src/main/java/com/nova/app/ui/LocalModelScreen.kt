@@ -126,7 +126,18 @@ private fun DiagnosticResultView(result: ModelDiagnosticResult) {
             style = MaterialTheme.typography.labelLarge
         )
         Text("Этап: ${result.stage}. ${result.reason}", style = MaterialTheme.typography.bodySmall)
-        if (timings.isNotEmpty()) Text(timings, style = MaterialTheme.typography.bodySmall)
+    if (timings.isNotEmpty()) Text(timings, style = MaterialTheme.typography.bodySmall)
+        val config = buildString {
+            result.backend?.let { append("backend=$it") }
+            result.threads?.let { if (isNotEmpty()) append(" · "); append("threads=$it") }
+            result.batchSize?.let { if (isNotEmpty()) append(" · "); append("batch=$it") }
+            result.contextTokens?.let { if (isNotEmpty()) append(" · "); append("context=$it") }
+            if (result.pssKb > 0) { if (isNotEmpty()) append(" · "); append("PSS=${result.pssKb} KB") }
+        }
+        if (config.isNotEmpty()) Text(config, style = MaterialTheme.typography.bodySmall)
+        if (result.availableMb != null && result.requiredMb != null) {
+            Text("RAM: ${result.availableMb} МБ доступно / ${result.requiredMb} МБ требуется", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
