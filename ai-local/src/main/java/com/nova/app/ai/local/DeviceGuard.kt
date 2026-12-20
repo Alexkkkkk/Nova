@@ -54,7 +54,13 @@ object MemoryGuard {
         quantName.lowercase() in setOf("q4_0", "q4_k", "q4_k_m", "q5_k", "q8_0", "iq4_nl")
 }
 
-data class InferenceParams(val threads: Int, val maxTokens: Int, val contextTokens: Int, val batchSize: Int)
+data class InferenceParams(
+    val threads: Int,
+    val maxTokens: Int,
+    val contextTokens: Int,
+    val batchSize: Int,
+    val deviceProfile: String = "generic"
+)
 
 /**
  * Адаптация под троттлинг.
@@ -66,6 +72,14 @@ data class InferenceParams(val threads: Int, val maxTokens: Int, val contextToke
  */
 class ThermalScheduler(context: Context) {
     private val power = context.getSystemService(PowerManager::class.java)
+    private val deviceProfile = detectProfile()
+
+    // Keep the healthy baseline aligned with the app module: large batches
+    // make CPU prefill disproportionately slow on low-memory Android devices.
+    private companion object {
+        const val DEFAULT_CONTEXT = 1024
+        const val DEFAULT_BATCH = 128
+    }
 
     fun current(): InferenceParams {
         val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -75,13 +89,27 @@ class ThermalScheduler(context: Context) {
             power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
         } else PowerManager.THERMAL_STATUS_NONE
 
-        return when {
+        val result = when {
             status >= PowerManager.THERMAL_STATUS_SEVERE || headroom >= 0.95f ->
                 InferenceParams(1, 256, 1024, 64)
             status >= PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.85f ->
                 InferenceParams(2, 512, 1536, 128)
-            headroom >= 0.70f -> InferenceParams(3, 768, 2048, 256)
-            else -> InferenceParams(4, 1024, 2048, 512)
+            deviceProfile == "snapdragon-680" ->
+                InferenceParams(2, 192, DEFAULT_CONTEXT, 64)
+            headroom >= 0.70f -> InferenceParams(3, 768, DEFAULT_CONTEXT, DEFAULT_BATCH)
+            else -> InferenceParams(4, 1024, DEFAULT_CONTEXT, DEFAULT_BATCH)
         }
+        return result.copy(deviceProfile = deviceProfile)
+    }
+
+    private fun detectProfile(): String {
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Build.SOC_MODEL, Build.HARDWARE, Build.BOARD).joinToString(" ")
+        } else {
+            listOf(Build.HARDWARE, Build.BOARD).joinToString(" ")
+        }.lowercase()
+        return if ("sm6225" in soc || "snapdragon 680" in soc || "holi" in soc) {
+            "snapdragon-680"
+        } else "generic"
     }
 }

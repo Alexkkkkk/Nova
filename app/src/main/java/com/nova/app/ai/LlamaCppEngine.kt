@@ -34,8 +34,9 @@ class LlamaCppEngine(
     private val systemPrompt: String? = NovaSystemPrompt.TEXT,
     private val template: ChatTemplate = ChatTemplate.CHATML,
     private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
-    private val contextTokens: Int = 2_048,
-    private val maxTokens: Int = 384,
+    private val contextTokens: Int = 1_024,
+    private val batchSize: Int = 128,
+    private val maxTokens: Int = 256,
     private val temperature: Float = 0.65f,
     private val topK: Int = 40,
     private val topP: Float = 0.95f,
@@ -194,6 +195,8 @@ class LlamaCppEngine(
         append(template.name)
         append(", threads=")
         append(threads)
+        append(", batch=")
+        append(batchSize)
         append(", native=")
         append(
             when {
@@ -235,7 +238,7 @@ class LlamaCppEngine(
 
     private fun ensureHandle(file: File): Long {
         if (handle != 0L) return handle
-        val created = nativeInit(file.absolutePath, threads, contextTokens)
+        val created = nativeInit(file.absolutePath, threads, contextTokens, batchSize)
         if (created == 0L) throw IllegalStateException("nativeInit вернул 0")
         handle = created
         return created
@@ -244,7 +247,7 @@ class LlamaCppEngine(
     // --- Нативные методы. Имена символов в C++ должны совпадать с этими именами:
     // Java_com_nova_app_ai_LlamaCppEngine_nativeInit, ..._nativeGenerate, ..._nativeFree,
     // ..._nativeBuildInfoNative. Переименование класса/пакета/метода ломает линковку.
-    private external fun nativeInit(modelPath: String, threads: Int, contextTokens: Int): Long
+    private external fun nativeInit(modelPath: String, threads: Int, contextTokens: Int, batchSize: Int): Long
 
     private external fun nativeGenerate(
         handle: Long,

@@ -13,6 +13,7 @@
 #include <android/log.h>
 
 #include <cstdint>
+#include <chrono>
 #include <atomic>
 #include <algorithm>
 #include <memory>
@@ -39,6 +40,7 @@ struct Session {
     std::string model_path;
     int threads = 1;
     int context_tokens = 2048;
+    int batch_size = 128;
     std::mutex mu;
     std::atomic<bool> cancel_generation{false};
 
@@ -206,7 +208,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     jobject /* thiz */,
     jstring model_path,
     jint threads,
-    jint context_tokens) {
+    jint context_tokens,
+    jint batch_size) {
     const std::string path = jstring_to_utf8(env, model_path);
     if (path.empty()) {
         throw_illegal_state(env, "LlamaCppEngine: пустой путь к GGUF");
@@ -218,6 +221,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
+    session->batch_size = batch_size > 0 ? batch_size : 128;
 
     llama_backend_init();
 
@@ -234,6 +238,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = static_cast<uint32_t>(session->context_tokens);
+    ctx_params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
     ctx_params.n_threads = session->threads;
     ctx_params.n_threads_batch = session->threads;
 
@@ -243,7 +248,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
         return 0;
     }
 
-    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d", path.c_str(), session->threads, session->context_tokens);
+    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d, batch=%d", path.c_str(), session->threads, session->context_tokens, session->batch_size);
     return register_session(std::move(session));
 #else
     NOVA_LOGW("nativeInit вызван в stub-сборке (%s)", path.c_str());
@@ -340,6 +345,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     output.reserve(static_cast<size_t>(max_tokens) * 4);
 
     llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
+    const auto prefill_started = std::chrono::steady_clock::now();
     int decoded = 0;
     while (decoded < generation_limit && !session->cancel_generation.load()) {
         const int decode_status = llama_decode(session->ctx, batch);
@@ -352,6 +358,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             NOVA_LOGW("%s", message.c_str());
             throw_illegal_state(env, message.c_str());
             return nullptr;
+        }
+
+        if (decoded == 0) {
+            const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - prefill_started).count();
+            NOVA_LOGW("prefill complete: prompt_tokens=%d, batch=%d, ms=%lld, threads=%d",
+                      n_prompt, session->batch_size, static_cast<long long>(prefill_ms), session->threads);
         }
 
         llama_token id = llama_sampler_sample(sampler, session->ctx, -1);

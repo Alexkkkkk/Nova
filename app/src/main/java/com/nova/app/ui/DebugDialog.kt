@@ -219,7 +219,7 @@ private fun rememberDebugReport(
             appendLine("model profile: ${model.id}, quant=${model.quantName}")
             appendLine("context: ${runtime.inference?.contextTokens ?: "n/a"} tokens")
             runtime.inference?.let { inference ->
-                appendLine("inference: threads=${inference.threads}, batch=${inference.batchSize}, maxTokens=${inference.maxTokens}, thermalStatus=${inference.thermalStatus}, thermalHeadroom=${inference.thermalHeadroom ?: "unavailable"}")
+                appendLine("inference: profile=${inference.deviceProfile}, threads=${inference.threads}, batch=${inference.batchSize}, maxTokens=${inference.maxTokens}, thermalStatus=${inference.thermalStatus}, thermalHeadroom=${inference.thermalHeadroom ?: "unavailable"}")
             }
             if (runtime.backend.equals("Llamatik", ignoreCase = true)) {
                 appendLine("MTP active: ${runtime.mtpEnabled}")

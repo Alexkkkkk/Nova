@@ -124,6 +124,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     modelPath = file.absolutePath,
                     threads = thermal.threads,
                     contextTokens = safeContext,
+                    batchSize = thermal.batchSize,
                     maxTokens = thermal.maxTokens,
                     fallback = LocalAiEngine()
                 )
@@ -140,7 +141,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         backend = "llama.cpp (JNI)"
                     )
                     _state.value = LocalAiState.Ready(spec)
-                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready", file.absolutePath, safeContext)
+                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
                 RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
@@ -161,7 +162,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(
                 context,
                 "ready:${engine.backendName ?: "native"}",
-                "native runtime ready; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}",
+                "native runtime ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}",
                 file.absolutePath,
                 safeContext
             )
@@ -225,7 +226,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         val backendName = engine.backendName ?: "native"
         val inference = _snapshot.value.inference
         val inferenceInfo = inference?.let {
-            "threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}"
+            "profile=${it.deviceProfile}; threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"

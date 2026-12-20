@@ -10,10 +10,10 @@ import kotlinx.coroutines.withContext
 
 /** Параметры загрузки/сэмплинга Llamatik. */
 data class LoadParams(
-    val contextLength: Int = 4096,
+    val contextLength: Int = 1024,
     val threads: Int = 4,
-    val batchSize: Int = 256,
-    val maxTokens: Int = 512,
+    val batchSize: Int = 128,
+    val maxTokens: Int = 256,
     val temperature: Float = 0.7f,
     val topP: Float = 0.95f,
     val topK: Int = 40,

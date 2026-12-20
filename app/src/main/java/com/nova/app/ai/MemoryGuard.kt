@@ -20,7 +20,8 @@ data class MemoryDecision(
 )
 
 object MemoryGuard {
-    /** Реальный контекст инференса ограничен ThermalScheduler (1024–2048);
+    /** Реальный контекст инференса ограничен ThermalScheduler (1024–2048;
+     *  для Snapdragon 680 используется 1024);
      *  полный contextLength модели в бюджет памяти не закладывается. */
     const val MAX_BUDGET_CONTEXT_TOKENS = 4096
 
