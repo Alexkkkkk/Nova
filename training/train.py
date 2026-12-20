@@ -53,6 +53,21 @@ def evaluate(model, train_tokens, val_tokens, args, device):
     return values
 
 
+def restore_scheduler(scheduler, optimizer, checkpoint: dict, start_step: int, total_steps: int) -> None:
+    """Restore schedule position, preserving compatibility with older checkpoints."""
+    state = checkpoint.get("scheduler")
+    if state:
+        scheduler.load_state_dict(state)
+    else:
+        # Legacy checkpoints saved the optimizer after scheduler.step(), but did not
+        # save the scheduler. Its base_lrs were captured before optimizer restoration.
+        scheduler.last_epoch = start_step
+        scheduler._step_count = start_step + 1
+        scheduler._last_lr = [group["lr"] for group in optimizer.param_groups]
+    # --steps is the requested final step; allow a resumed run to extend its horizon.
+    scheduler.T_max = max(1, total_steps)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True, help="local UTF-8 corpus")
@@ -97,6 +112,13 @@ def main() -> None:
         model.load_state_dict(checkpoint["model"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         start_step = int(checkpoint.get("step", 0))
+        restore_scheduler(scheduler, optimizer, checkpoint, start_step, args.steps)
+        if "python_rng_state" in checkpoint:
+            random.setstate(checkpoint["python_rng_state"])
+        if "torch_rng_state" in checkpoint:
+            torch.set_rng_state(checkpoint["torch_rng_state"].cpu())
+        if device.type == "cuda" and checkpoint.get("cuda_rng_states") is not None:
+            torch.cuda.set_rng_state_all([state.cpu() for state in checkpoint["cuda_rng_states"]])
         print(f"resumed from {args.resume} at step={start_step}")
     parameters = sum(parameter.numel() for parameter in model.parameters())
     print(f"device={device} parameters={parameters:,} train_tokens={len(train_tokens):,}")
@@ -115,16 +137,24 @@ def main() -> None:
             perplexity = math.exp(min(metrics["val"], 20))
             print(f"step={step} train={metrics['train']:.4f} val={metrics['val']:.4f} ppl={perplexity:.2f}")
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {
+            checkpoint = {
                     "model": model.state_dict(),
                     "config": vars(config),
                     "optimizer": optimizer.state_dict(),
+                    "scheduler": scheduler.state_dict(),
                     "step": step,
                     "tokenizer": "byte-v1",
-                },
-                args.out,
-            )
+                    "python_rng_state": random.getstate(),
+                    "torch_rng_state": torch.get_rng_state(),
+                    "cuda_rng_states": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
+            }
+            temporary = args.out.with_name(args.out.name + ".tmp")
+            try:
+                torch.save(checkpoint, temporary)
+                temporary.replace(args.out)
+            except Exception:
+                temporary.unlink(missing_ok=True)
+                raise
 
 
 if __name__ == "__main__":

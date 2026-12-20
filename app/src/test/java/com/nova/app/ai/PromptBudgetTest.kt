@@ -46,6 +46,21 @@ class PromptBudgetTest {
     }
 
     @Test
+    fun customBudgetKeepsLatestQuestionAndDropsOlderHistory() {
+        val input = listOf(
+            "user" to "Старая история. ".repeat(20),
+            "assistant" to "Старый ответ. ".repeat(20),
+            "user" to "Почему так медленно?"
+        )
+
+        val output = PromptBudget.fitHistory(input, budget = 10)
+
+        assertTrue("результат ${total(output)} превысил бюджет 10", total(output) <= 10)
+        assertEquals("последняя реплика обязана сохраниться", input.last(), output.last())
+        assertTrue("старые реплики должны быть отброшены", output.size < input.size)
+    }
+
+    @Test
     fun everyKeptMessageFitsBudget() {
         val input = List(30) { index -> "user" to "Строка $index. ".repeat(200) }
 
@@ -80,9 +95,42 @@ class PromptBudgetTest {
     }
 
     @Test
-    fun fitReturnsEmptyWhenBudgetIsSmallerThanMarker() {
-        assertEquals("", PromptBudget.fit("любой текст", 2))
+    fun fitPreservesPrefixWhenBudgetIsSmallerThanMarker() {
+        val text = "любой текст"
+        val fitted = PromptBudget.fit(text, 2)
+
+        assertTrue(fitted.isNotEmpty())
+        assertTrue(text.startsWith(fitted))
+        assertTrue(TokenEstimator.estimate(fitted) <= 2)
         assertEquals("", PromptBudget.fit("любой текст", 0))
+    }
+
+    @Test
+    fun tinyBudgetKeepsLatestQuestionAndNeverAddsEmptyOlderMessages() {
+        val output = PromptBudget.fitHistory(
+            listOf("system" to "Старый контекст ".repeat(100), "user" to "Почему?"),
+            budget = 1
+        )
+
+        assertEquals(1, output.size)
+        assertEquals("user", output.single().first)
+        assertTrue(output.single().second.isNotBlank())
+        assertTrue(total(output) <= 1)
+    }
+
+    @Test
+    fun keepsRecentAssistantAfterLatestQuestionWhenItFits() {
+        val output = PromptBudget.fitHistory(
+            listOf(
+                "system" to "Старый контекст ".repeat(100),
+                "user" to "Почему это работает?",
+                "assistant" to "Потому что тестовый ответ короткий."
+            ),
+            budget = 20
+        )
+
+        assertEquals(listOf("user", "assistant"), output.map { it.first })
+        assertTrue(total(output) <= 20)
     }
 
     @Test

@@ -131,6 +131,7 @@ class LiveSync:
         self._token = load_token(token) if github else None
         self._github = bool(github and self._token)
         self._lock, self._stop = threading.RLock(), threading.Event()
+        self._flush_lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self._history: deque[dict[str, Any]] = deque(maxlen=max(2, history))
         self._server: ThreadingHTTPServer | None = None
@@ -187,6 +188,12 @@ class LiveSync:
 
     # быстрый канал -------------------------------------------------------
     def flush(self) -> dict[str, Any]:
+        # The fast timer and GitHub push can overlap; serialize replace/append so
+        # they do not race on the shared live.json.tmp path.
+        with self._flush_lock:
+            return self._flush_once()
+
+    def _flush_once(self) -> dict[str, Any]:
         data = self.snapshot()
         self.live_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.live_path.with_name("live.json.tmp")
@@ -270,20 +277,37 @@ class LiveSync:
         if self._quota is not None and self._quota < 50:
             self._say(f"пропуск коммита: осталось {self._quota} запросов к API в час")
             return False
-        data = self.snapshot()
-        ok = self._put(f"runs/{self.run_id}/live.json",
-                       json.dumps(data, ensure_ascii=False, indent=2),
-                       f"nova: live {self.run_id} step {data['step']} loss {data['loss']}")
-        if ok and data["history"]:
-            lines = "\n".join(json.dumps(p, ensure_ascii=False) for p in data["history"])
-            ok = self._put(f"runs/{self.run_id}/metrics.jsonl", lines + "\n",
-                           f"nova: metrics {self.run_id} step {data['step']}") and ok
         with self._lock:
-            if ok:
-                self._s["git_synced_at"], self._s["git_error"] = time.time(), ""
-                self._say(f"commit ok @ step {data['step']}")
+            previous_synced_at = self._s["git_synced_at"]
+            sync_started_at = time.time()
+            # The timestamp is included in the payload being committed. If the
+            # live-file PUT fails, restore the prior known-good value below.
+            self._s["git_synced_at"] = sync_started_at
+        data = self.snapshot()
+        live_ok = self._put(f"runs/{self.run_id}/live.json",
+                            json.dumps(data, ensure_ascii=False, indent=2),
+                            f"nova: live {self.run_id} step {data['step']} loss {data['loss']}")
+        metrics_ok = True
+        if live_ok and data["history"]:
+            lines = "\n".join(json.dumps(p, ensure_ascii=False) for p in data["history"])
+            metrics_ok = self._put(f"runs/{self.run_id}/metrics.jsonl", lines + "\n",
+                                   f"nova: metrics {self.run_id} step {data['step']}")
+        ok = live_ok and metrics_ok
+        with self._lock:
+            if live_ok:
+                self._s["git_synced_at"] = sync_started_at
+                self._s["git_error"] = "" if metrics_ok else self._git_error
+                if ok:
+                    self._say(f"commit ok @ step {data['step']}")
             else:
+                self._s["git_synced_at"] = previous_synced_at
                 self._s["git_error"] = self._git_error
+        try:
+            self.flush()
+        except Exception as exc:
+            self._say(f"local flush after GitHub push failed: {type(exc).__name__}: {exc}")
+        if not ok:
+            self._say(f"commit incomplete @ step {data['step']}: {self._git_error or 'metrics push failed'}")
         return ok
 
     def _slow(self) -> None:

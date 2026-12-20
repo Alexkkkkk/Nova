@@ -70,7 +70,7 @@ class LlamatikEngine {
             }
 
             val init = runCatching { LlamaBridge.initGenerateModel(modelPath) }
-            init.onFailure { lastError = "initGenerateModel: ${it.message ?: it.javaClass.simpleName}" }
+            init.onFailure { lastError = "initGenerateModel: ${describeFailure(it)}" }
             val ok = init.getOrDefault(false)
             loaded = ok
 
@@ -109,5 +109,17 @@ class LlamatikEngine {
         mtpActive = false
         loaded = false
         runCatching { LlamaBridge.shutdown() }
+    }
+
+    private fun describeFailure(error: Throwable): String {
+        val causes = generateSequence(error) { it.cause }
+            .take(4)
+            .joinToString(" <- ") { cause ->
+                "${cause.javaClass.simpleName}: ${cause.message ?: "(нет сообщения)"}"
+            }
+        val frames = error.stackTrace.take(3).joinToString(" <- ") { frame ->
+            "${frame.className}.${frame.methodName}:${frame.lineNumber}"
+        }
+        return if (frames.isEmpty()) causes else "$causes [$frames]"
     }
 }

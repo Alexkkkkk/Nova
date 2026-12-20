@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
             var downloadProgress by remember { mutableStateOf<AutoUpdater.DownloadProgress?>(null) }
             var downloadedApkPath by rememberSaveable { mutableStateOf<String?>(null) }
             var downloadedApkVersion by rememberSaveable { mutableStateOf<String?>(null) }
+            var pendingUpdateDownload by remember { mutableStateOf<AutoUpdater.UpdateInfo?>(null) }
             var lastHandledInstallSession by rememberSaveable { mutableStateOf(-1) }
             var downloadJob by remember { mutableStateOf<Job?>(null) }
             var downloadControl by remember { mutableStateOf<AutoUpdater.DownloadControl?>(null) }
@@ -124,6 +125,15 @@ class MainActivity : ComponentActivity() {
 
             fun startDownload(info: AutoUpdater.UpdateInfo) {
                 if (downloading) return
+                if (!AutoUpdater.canRequestPackageInstalls(applicationContext)) {
+                    pendingUpdateDownload = info
+                    needsUnknownSourcesPermission = true
+                    updateError = null
+                    updateDialogVisible = true
+                    return
+                }
+                pendingUpdateDownload = null
+                needsUnknownSourcesPermission = false
                 updateError = null
                 updateCheckMessage = null
                 downloadedApkPath = null
@@ -227,8 +237,11 @@ class MainActivity : ComponentActivity() {
                     permissionSettingsReturned = false
                     needsUnknownSourcesPermission = false
                     if (AutoUpdater.canRequestPackageInstalls(applicationContext)) {
-                        startInstallation()
+                        val pendingDownload = pendingUpdateDownload
+                        pendingUpdateDownload = null
+                        if (pendingDownload != null) startDownload(pendingDownload) else startInstallation()
                     } else {
+                        pendingUpdateDownload = null
                         updateError = "Разрешение не включено. Без него Android не разрешит передать APK установщику."
                     }
                     updateDialogVisible = true
@@ -293,10 +306,7 @@ class MainActivity : ComponentActivity() {
                     val availableAppName = info?.let { "Nova v${it.versionName}" }
                     AlertDialog(
                         onDismissRequest = {
-                            if (downloading) {
-                                downloadControl?.cancel()
-                                downloadJob?.cancel()
-                            } else {
+                            if (!downloading) {
                                 updateDialogVisible = false
                                 needsUnknownSourcesPermission = false
                             }
@@ -335,8 +345,13 @@ class MainActivity : ComponentActivity() {
                                             "Если появится запрос, подтвердите установку. Nova не устанавливает обновления без вашего подтверждения."
                                     )
                                     needsUnknownSourcesPermission -> Text(
-                                        "Android требует отдельно разрешить установку приложений из $installedAppName. " +
-                                            "Откроется системная страница настроек; включите разрешение и вернитесь — установка продолжится."
+                                        if (pendingUpdateDownload != null) {
+                                            "Перед загрузкой APK разрешите установку приложений из $installedAppName. " +
+                                                "Включите разрешение в настройках и вернитесь — скачивание начнётся автоматически."
+                                        } else {
+                                            "Android требует отдельно разрешить установку приложений из $installedAppName. " +
+                                                "Включите разрешение в настройках и вернитесь — установка продолжится."
+                                        }
                                     )
                                     info != null && downloadedApkPath != null -> Text(
                                         "APK Nova v${downloadedApkVersion ?: info.versionName} загружен и проверен. Нажмите «Установить», чтобы передать его системному установщику Android."

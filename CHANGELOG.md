@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.17 — 2026-12-20
+
+### Stability and updater reliability
+
+- Isolated Nova's llama.cpp JNI libraries from Llamatik's shared-library names and added a CI dependency check.
+- Hardened JNI text conversion and native-session lifetimes; avoided duplicate model initialization and overlapping chat submissions.
+- Improved prompt budgeting and memory retrieval, and made training checkpoints and live-sync timestamps safer across resume/retry.
+- Check the Android install-source permission before downloading a large update; resume the download after the user grants it and prevent accidental dismissal from cancelling it.
+
 ## v0.8.15 — 2026-12-19
 
 ### Full health check

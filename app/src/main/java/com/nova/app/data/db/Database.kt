@@ -94,6 +94,9 @@ interface ChatDao {
     @Query("SELECT * FROM memory ORDER BY updatedAt DESC")
     fun observeMemory(): Flow<List<MemoryEntity>>
 
+    @Query("SELECT * FROM memory ORDER BY updatedAt DESC")
+    suspend fun getMemory(): List<MemoryEntity>
+
     @Insert
     suspend fun insertMemory(memory: MemoryEntity): Long
 

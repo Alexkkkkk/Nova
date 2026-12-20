@@ -88,6 +88,21 @@ jobs:
       - name: Run Android unit tests, lint and build debug APK
         run: ./gradlew --no-daemon testDebugUnitTest lint assembleDebug
 
+      - name: Verify Nova JNI does not depend on colliding llama.cpp shared libraries
+        run: |
+          set -euo pipefail
+          mapfile -t libraries < <(find app/build -type f -name libnova_llamacpp.so)
+          if ((${#libraries[@]} == 0)); then
+            echo "::error::libnova_llamacpp.so was not produced"
+            exit 1
+          fi
+          for library in "${libraries[@]}"; do
+            if readelf -d "$library" | grep -Eq 'NEEDED.*\[(libllama\.so|libggml[^]]*\.so)\]'; then
+              echo "::error file=$library::Nova JNI still has a dependency on a Llamatik-colliding llama.cpp SONAME"
+              exit 1
+            fi
+          done
+
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v7

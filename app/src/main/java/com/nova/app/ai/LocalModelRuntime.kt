@@ -67,6 +67,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
     suspend fun initialize(spec: ModelSpec) = loadMutex.withLock {
+        if (current == spec && isReady()) {
+            RuntimeDiagnostics.mark(context, "initialize:reused", "requested model is already ready", spec.fileName)
+            return@withLock
+        }
         withContext(Dispatchers.IO) {
         try {
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
@@ -163,15 +167,27 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         if (fallback != null) {
             val startedAt = System.currentTimeMillis()
             var emittedChars = 0
+            var firstChunkAt: Long? = null
             RuntimeDiagnostics.mark(context, "generate:jni-start", "starting JNI token generation", current?.fileName ?: "")
             return fallback.generateStream(messages)
-            .onEach { emittedChars += it.length }
+            .onEach {
+                emittedChars += it.length
+                if (firstChunkAt == null) {
+                    firstChunkAt = System.currentTimeMillis()
+                    RuntimeDiagnostics.mark(
+                        context,
+                        "generate:jni-first-chunk",
+                        "first output chunk after ${firstChunkAt!! - startedAt}ms",
+                        current?.fileName ?: ""
+                    )
+                }
+            }
             .onCompletion { cause ->
                 if (cause == null) {
                     RuntimeDiagnostics.mark(
                         context,
                         "generate:jni-complete",
-                        "JNI stream completed; chars=$emittedChars; elapsedMs=${System.currentTimeMillis() - startedAt}",
+                        "JNI stream completed; chars=$emittedChars; firstChunkMs=${firstChunkAt?.minus(startedAt) ?: -1}; elapsedMs=${System.currentTimeMillis() - startedAt}",
                         current?.fileName ?: ""
                     )
                 }

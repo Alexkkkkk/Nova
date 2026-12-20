@@ -45,6 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class GitHubUiState(
     val connectedLogin: String? = null,
@@ -128,6 +129,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
+    private val sendInProgress = AtomicBoolean(false)
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -418,41 +420,52 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runAgentCommand(content.removePrefix("/run").trim())
             return
         }
-        if (_busy.value) {
+        if (_busy.value || !sendInProgress.compareAndSet(false, true)) {
             // Молчаливый return выглядел как зависшее приложение: нажатие «отправить»
             // не давало ни сообщения, ни индикатора, ни ошибки.
             _error.value = "Модель ещё генерирует предыдущий ответ — дождитесь его."
             return
         }
+        _error.value = null
+        _busy.value = true
         val lower = content.lowercase()
         listOf("запомни:", "remember:")
             .firstOrNull { lower.startsWith(it) }
             ?.let { prefix -> rememberFact(content.drop(prefix.length)) }
         viewModelScope.launch {
-            var convId = _currentConversationId.value
-            if (convId == null) {
-                convId = dao.insertConversation(
-                    ConversationEntity(
-                        title = content.take(40),
-                        createdAt = System.currentTimeMillis(),
-                        updatedAt = System.currentTimeMillis()
+            try {
+                var convId = _currentConversationId.value
+                if (convId == null) {
+                    convId = dao.insertConversation(
+                        ConversationEntity(
+                            title = content.take(40),
+                            createdAt = System.currentTimeMillis(),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    _currentConversationId.value = convId
+                }
+                val cid: Long = convId
+                val now = System.currentTimeMillis()
+                dao.insertMessage(
+                    MessageEntity(
+                        conversationId = cid,
+                        role = "user",
+                        content = content,
+                        createdAt = now,
+                        tokensEstimate = TokenEstimator.estimate(content)
                     )
                 )
-                _currentConversationId.value = convId
+                dao.touch(cid, now)
+                generateReply(cid)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _error.value = error.message ?: "Не удалось сохранить сообщение"
+            } finally {
+                _busy.value = false
+                sendInProgress.set(false)
             }
-            val cid: Long = convId
-            val now = System.currentTimeMillis()
-            dao.insertMessage(
-                MessageEntity(
-                    conversationId = cid,
-                    role = "user",
-                    content = content,
-                    createdAt = now,
-                    tokensEstimate = TokenEstimator.estimate(content)
-                )
-            )
-            dao.touch(cid, now)
-            generateReply(cid)
         }
     }
 
@@ -567,14 +580,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun generateReply(cid: Long) {
         val history: List<Pair<String, String>> = dao.getMessages(cid).map { it.role to it.content }
         if (history.none { it.first == "user" }) return
+        _busy.value = true
+        _error.value = null
         // Пользователь должен видеть, что модель получила не всю историю,
         // а не гадать, почему ответ не по контексту.
         if (history.sumOf { TokenEstimator.estimate(it.second) } > PROMPT_TOKEN_BUDGET) {
             _error.value = "История длиннее бюджета модели ($PROMPT_TOKEN_BUDGET токенов) — " +
                 "в промпт попали только последние реплики."
         }
-        _busy.value = true
-        _error.value = null
         val sb = StringBuilder()
         _streaming.value = ""
         val startedAt = System.currentTimeMillis()
@@ -618,7 +631,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 dao.touch(cid, System.currentTimeMillis())
-                RuntimeDiagnostics.mark(getApplication(), "generate:response-saved", "response saved; streamed tokens=${TokenEstimator.estimate(sb.toString())}")
+                RuntimeDiagnostics.mark(
+                    getApplication(),
+                    "generate:response-saved",
+                    "response saved; estimated tokens=${TokenEstimator.estimate(sb.toString())}; chars=${sb.length}"
+                )
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -650,10 +667,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // jniOrFallback() синхронно открывает GGUF. Оба пути запрещены на Main:
         // на Redmi это приводило к ANR при первом сообщении после неудачного
         // старта native runtime.
+        val promptBudget = promptBudgetForCurrentRuntime()
         val enriched = withContext(Dispatchers.IO) {
             RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt and loading GitHub context")
-            PromptBudget.fitHistory(enrichWithMemory(enrichExplicitGitHubLink(history)))
+            PromptBudget.fitHistory(enrichWithMemory(enrichExplicitGitHubLink(history)), promptBudget)
         }
+        val estimatedPromptTokens = enriched.sumOf { TokenEstimator.estimate(it.second) }
+        RuntimeDiagnostics.mark(
+            getApplication(),
+            "generate:prompt-budget",
+            "estimated input tokens=$estimatedPromptTokens; budget=$promptBudget"
+        )
         RuntimeDiagnostics.mark(getApplication(), "generate:dispatch", "dispatching prompt to active runtime")
         if (localRuntime.isReady()) {
                         return localRuntime.generate(enriched)
@@ -675,11 +699,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
-    private fun generateLocally(history: List<Pair<String, String>>): String =
-        jniOrFallback(PromptBudget.fitHistory(enrichWithMemory(enrichExplicitGitHubLink(history))))
+    private suspend fun generateLocally(history: List<Pair<String, String>>): String =
+        jniOrFallback(
+            PromptBudget.fitHistory(
+                enrichWithMemory(enrichExplicitGitHubLink(history)),
+                promptBudgetForCurrentRuntime()
+            )
+        )
 
-    private fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
-        val facts = memories.value.map { it.fact }.filter { it.isNotBlank() }
+    /** Оставляем место для системного промпта, ChatML-разметки и ответа модели. */
+    private fun promptBudgetForCurrentRuntime(): Int {
+        val inference = localRuntime.snapshot.value.inference
+            ?: return PromptBudget.PROMPT_TOKEN_BUDGET
+        val formattingReserve = 128
+        val availableForHistory = inference.contextTokens - inference.maxTokens - formattingReserve
+        return minOf(PromptBudget.PROMPT_TOKEN_BUDGET, availableForHistory.coerceAtLeast(64))
+    }
+
+    private suspend fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
+        val facts = dao.getMemory().map { it.fact }.filter { it.isNotBlank() }
         if (facts.isEmpty()) return history
         val context = buildString {
             append("Проверенная локальная память пользователя. Используй её только как контекст, " +

@@ -3,62 +3,93 @@ package com.nova.app.ai
 /**
  * Бюджет prompt для локального рантайма Nova.
  *
- * [LlamaCppEngine] создаётся с contextTokens = 2048 и maxTokens = 384, поэтому всё,
- * что уходит в натив, обязано укладываться в [PROMPT_TOKEN_BUDGET]. Раньше обрезка жила
- * приватными функциями внутри ChatViewModel: её нельзя было вызвать из JVM-теста, и
- * выход за контекст (ошибка декодирования или падение внутри JNI) не ловился ничем.
+ * [LlamaCppEngine] создаётся с контекстом до 2048 токенов. Короткий бюджет уменьшает
+ * задержку обработки длинной истории на CPU-устройствах; всё, что уходит в натив,
+ * обязано укладываться в [PROMPT_TOKEN_BUDGET].
  *
  * Android-зависимостей нет: объект проверяется обычным JUnit-тестом
  * `app/src/test/java/com/nova/app/ai/PromptBudgetTest.kt`.
  */
 object PromptBudget {
 
-    /** 2048 контекста минус 384 на ответ минус запас на служебные токены шаблона ChatML. */
-    const val PROMPT_TOKEN_BUDGET = 1536
+    /** Ограничиваем prefill на CPU: сохраняем свежий контекст, но не перегружаем старой историей. */
+    const val PROMPT_TOKEN_BUDGET = 768
 
     /** Отдельный лимит для контекста, автоматически подмешиваемого по публичной ссылке. */
-    const val GITHUB_CONTEXT_TOKEN_BUDGET = 512
+    const val GITHUB_CONTEXT_TOKEN_BUDGET = 256
 
-    /**
-     * Обрезает текст до [budget] токенов по оценке [TokenEstimator], сохраняя начало,
-     * и помечает обрезку маркером. Если бюджет меньше самого маркера, возвращает пустую
-     * строку: пустой контекст безопаснее, чем заведомый выход за лимит рантайма.
-     */
+    /** Обрезает текст так, чтобы оценка результата не превышала [budget]. */
     fun fit(text: String, budget: Int): String {
         if (budget <= 0) return ""
         if (TokenEstimator.estimate(text) <= budget) return text
+
         val suffix = "\n[контекст обрезан до бюджета $budget токенов]"
-        val bodyBudget = budget - TokenEstimator.estimate(suffix)
-        if (bodyBudget <= 0) return ""
-        var limit = (bodyBudget * 4).coerceAtLeast(1).coerceAtMost(text.length)
-        var cut = text.take(limit)
-        while (cut.isNotEmpty() && TokenEstimator.estimate(cut) > bodyBudget) {
-            limit = (limit * 3) / 4
-            cut = text.take(limit)
+        val suffixCost = TokenEstimator.estimate(suffix)
+        if (suffixCost < budget) {
+            val prefix = longestPrefixWithin(text, budget - suffixCost)
+            if (prefix.isNotEmpty()) {
+                val marked = prefix + suffix
+                if (TokenEstimator.estimate(marked) <= budget) return marked
+            }
         }
-        return cut + suffix
+        // Для крошечного бюджета сам маркер не помещается. Всё равно сохраняем
+        // начало важного текста, а не возвращаем пустой вопрос пользователю.
+        return longestPrefixWithin(text, budget)
     }
 
     /**
-     * Оставляет только реплики, влезающие в [PROMPT_TOKEN_BUDGET]: старые отбрасываются
-     * первыми, последняя реплика (вопрос пользователя) сохраняется всегда.
+     * Оставляет свежие реплики, отбрасывая старые первыми. Последний вопрос пользователя
+     * имеет приоритет и сохраняется (при необходимости — безопасно обрезанным).
      */
-    fun fitHistory(history: List<Pair<String, String>>): List<Pair<String, String>> {
-        if (history.sumOf { TokenEstimator.estimate(it.second) } <= PROMPT_TOKEN_BUDGET) return history
-        val kept = ArrayDeque<Pair<String, String>>()
-        var total = 0
-        for (index in history.indices.reversed()) {
+    fun fitHistory(
+        history: List<Pair<String, String>>,
+        budget: Int = PROMPT_TOKEN_BUDGET
+    ): List<Pair<String, String>> {
+        if (budget <= 0 || history.isEmpty()) return emptyList()
+        if (history.sumOf { TokenEstimator.estimate(it.second) } <= budget) return history
+
+        val priorityIndex = history.indexOfLast { it.first == "user" }
+            .takeIf { it >= 0 } ?: history.lastIndex
+        val priorityMessage = history[priorityIndex]
+        val priorityText = fit(priorityMessage.second, budget)
+        val kept = mutableListOf(priorityIndex to (priorityMessage.first to priorityText))
+        var total = TokenEstimator.estimate(priorityText)
+        val candidates = buildList {
+            for (index in history.lastIndex downTo (priorityIndex + 1)) add(index)
+            for (index in (priorityIndex - 1) downTo 0) add(index)
+        }
+
+        // Сначала берём новые реплики после последнего вопроса (например, при повторной
+        // генерации), затем предыдущий контекст. Пустые сообщения ничего не добавляют.
+        for (index in candidates) {
             val message = history[index]
-            val text = if (TokenEstimator.estimate(message.second) > PROMPT_TOKEN_BUDGET) {
-                fit(message.second, PROMPT_TOKEN_BUDGET)
-            } else {
-                message.second
-            }
-            val cost = TokenEstimator.estimate(text)
-            if (total + cost > PROMPT_TOKEN_BUDGET && kept.isNotEmpty()) break
-            kept.addFirst(message.first to text)
+            if (message.second.isBlank()) continue
+            val cost = TokenEstimator.estimate(message.second)
+            if (total + cost > budget) continue
+            kept += index to message
             total += cost
         }
-        return kept.toList()
+        return kept.sortedBy { it.first }.map { it.second }
+    }
+
+    private fun longestPrefixWithin(text: String, budget: Int): String {
+        if (text.isEmpty() || budget <= 0) return ""
+        var low = 0
+        var high = text.length
+        var best = 0
+        while (low <= high) {
+            val midpoint = (low + high) ushr 1
+            val end = if (
+                midpoint in 1 until text.length &&
+                    text[midpoint - 1].isHighSurrogate() && text[midpoint].isLowSurrogate()
+            ) midpoint - 1 else midpoint
+            if (TokenEstimator.estimate(text.substring(0, end)) <= budget) {
+                best = maxOf(best, end)
+                low = midpoint + 1
+            } else {
+                high = midpoint - 1
+            }
+        }
+        return text.substring(0, best)
     }
 }

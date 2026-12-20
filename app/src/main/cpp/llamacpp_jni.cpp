@@ -15,8 +15,11 @@
 #include <cstdint>
 #include <atomic>
 #include <algorithm>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if defined(NOVA_WITH_LLAMACPP)
@@ -30,7 +33,7 @@ namespace {
 
 /**
  * Нативная сессия: модель, контекст и мьютекс.
- * Указатель на неё передаётся в Kotlin как jlong (handle).
+ * Идентификатор хранится в реестре shared_ptr, а не как сырой указатель.
  */
 struct Session {
     std::string model_path;
@@ -57,35 +60,142 @@ struct Session {
 #endif
 };
 
+void append_utf8(std::string& out, uint32_t codepoint) {
+    if (codepoint <= 0x7f) {
+        out.push_back(static_cast<char>(codepoint));
+    } else if (codepoint <= 0x7ff) {
+        out.push_back(static_cast<char>(0xc0 | (codepoint >> 6)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    } else if (codepoint <= 0xffff) {
+        out.push_back(static_cast<char>(0xe0 | (codepoint >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    } else {
+        out.push_back(static_cast<char>(0xf0 | (codepoint >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    }
+}
+
 std::string jstring_to_utf8(JNIEnv* env, jstring value) {
-    if (value == nullptr) {
-        return {};
+    if (value == nullptr) return {};
+    const jsize length = env->GetStringLength(value);
+    const jchar* chars = env->GetStringChars(value, nullptr);
+    if (chars == nullptr) return {};
+    std::string result;
+    result.reserve(static_cast<size_t>(length) * 3);
+    for (jsize i = 0; i < length; ++i) {
+        uint32_t codepoint = chars[i];
+        if (codepoint >= 0xd800 && codepoint <= 0xdbff && i + 1 < length &&
+            chars[i + 1] >= 0xdc00 && chars[i + 1] <= 0xdfff) {
+            codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (chars[++i] - 0xdc00);
+        } else if (codepoint >= 0xd800 && codepoint <= 0xdfff) {
+            codepoint = 0xfffd;
+        }
+        append_utf8(result, codepoint);
     }
-    const char* chars = env->GetStringUTFChars(value, nullptr);
-    if (chars == nullptr) {
-        return {};
-    }
-    std::string result(chars);
-    env->ReleaseStringUTFChars(value, chars);
+    env->ReleaseStringChars(value, chars);
     return result;
 }
 
 jstring utf8_to_jstring(JNIEnv* env, const std::string& value) {
-    // TODO: NewStringUTF ожидает modified UTF-8 — для эмодзи (4 байта) надёжнее
-    // возвращать jbyteArray и декодировать в Kotlin через String(bytes, UTF_8).
-    return env->NewStringUTF(value.c_str());
-}
-
-void throw_illegal_state(JNIEnv* env, const char* message) {
-    jclass clazz = env->FindClass("java/lang/IllegalStateException");
-    if (clazz != nullptr) {
-        env->ThrowNew(clazz, message);
-        env->DeleteLocalRef(clazz);
+    std::vector<jchar> utf16;
+    utf16.reserve(value.size());
+    for (size_t i = 0; i < value.size();) {
+        const auto first = static_cast<uint8_t>(value[i]);
+        uint32_t codepoint = 0xfffd;
+        size_t count = 1;
+        uint32_t minimum = 0;
+        if (first <= 0x7f) {
+            codepoint = first;
+        } else if (first >= 0xc2 && first <= 0xdf) {
+            codepoint = first & 0x1f;
+            count = 2;
+            minimum = 0x80;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            codepoint = first & 0x0f;
+            count = 3;
+            minimum = 0x800;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            codepoint = first & 0x07;
+            count = 4;
+            minimum = 0x10000;
+        }
+        bool valid = i + count <= value.size();
+        if (valid) {
+            for (size_t j = 1; j < count; ++j) {
+                const auto next = static_cast<uint8_t>(value[i + j]);
+                if ((next & 0xc0) != 0x80) {
+                    valid = false;
+                    break;
+                }
+                codepoint = (codepoint << 6) | (next & 0x3f);
+            }
+            valid = valid && codepoint >= minimum && codepoint <= 0x10ffff &&
+                    !(codepoint >= 0xd800 && codepoint <= 0xdfff);
+        }
+        if (!valid) {
+            codepoint = 0xfffd;
+            count = 1;
+        }
+        i += count;
+        if (codepoint <= 0xffff) {
+            utf16.push_back(static_cast<jchar>(codepoint));
+        } else {
+            codepoint -= 0x10000;
+            utf16.push_back(static_cast<jchar>(0xd800 + (codepoint >> 10)));
+            utf16.push_back(static_cast<jchar>(0xdc00 + (codepoint & 0x3ff)));
+        }
     }
+    static const jchar empty = 0;
+    return env->NewString(utf16.empty() ? &empty : utf16.data(), static_cast<jsize>(utf16.size()));
 }
 
-Session* session_from_handle(jlong handle) {
-    return reinterpret_cast<Session*>(static_cast<intptr_t>(handle));
+void throw_illegal_state(JNIEnv* env, const std::string& message) {
+    jclass clazz = env->FindClass("java/lang/IllegalStateException");
+    if (clazz == nullptr) return;
+    jmethodID constructor = env->GetMethodID(clazz, "<init>", "(Ljava/lang/String;)V");
+    if (constructor == nullptr) {
+        env->DeleteLocalRef(clazz);
+        return;
+    }
+    jstring detail = utf8_to_jstring(env, message);
+    if (detail != nullptr) {
+        jthrowable exception = reinterpret_cast<jthrowable>(env->NewObject(clazz, constructor, detail));
+        if (exception != nullptr) {
+            env->Throw(exception);
+            env->DeleteLocalRef(exception);
+        }
+    }
+    if (detail != nullptr) env->DeleteLocalRef(detail);
+    env->DeleteLocalRef(clazz);
+}
+
+std::mutex sessions_mutex;
+std::unordered_map<jlong, std::shared_ptr<Session>> sessions;
+std::atomic<jlong> next_session_handle{1};
+
+jlong register_session(std::shared_ptr<Session> session) {
+    const jlong handle = next_session_handle.fetch_add(1);
+    std::lock_guard<std::mutex> guard(sessions_mutex);
+    sessions.emplace(handle, std::move(session));
+    return handle;
+}
+
+std::shared_ptr<Session> session_from_handle(jlong handle) {
+    std::lock_guard<std::mutex> guard(sessions_mutex);
+    const auto found = sessions.find(handle);
+    return found == sessions.end() ? nullptr : found->second;
+}
+
+std::shared_ptr<Session> remove_session(jlong handle) {
+    std::lock_guard<std::mutex> guard(sessions_mutex);
+    const auto found = sessions.find(handle);
+    if (found == sessions.end()) return nullptr;
+    auto session = std::move(found->second);
+    sessions.erase(found);
+    return session;
 }
 
 }  // namespace
@@ -104,7 +214,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     }
 
 #if defined(NOVA_WITH_LLAMACPP)
-    auto* session = new Session();
+    auto session = std::make_shared<Session>();
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
@@ -116,7 +226,6 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 
     session->model = llama_model_load_from_file(session->model_path.c_str(), model_params);
     if (session->model == nullptr) {
-        delete session;
         throw_illegal_state(env, "LlamaCppEngine: не удалось загрузить GGUF (проверьте путь и квантование)");
         return 0;
     }
@@ -130,13 +239,12 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 
     session->ctx = llama_init_from_model(session->model, ctx_params);
     if (session->ctx == nullptr) {
-        delete session;
         throw_illegal_state(env, "LlamaCppEngine: не удалось создать контекст (не хватает RAM?)");
         return 0;
     }
 
     NOVA_LOGW("init ok: %s, threads=%d, ctx=%d", path.c_str(), session->threads, session->context_tokens);
-    return static_cast<jlong>(reinterpret_cast<intptr_t>(session));
+    return register_session(std::move(session));
 #else
     NOVA_LOGW("nativeInit вызван в stub-сборке (%s)", path.c_str());
     throw_illegal_state(
@@ -158,7 +266,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     jint top_k,
     jfloat top_p,
     jobject callback) {
-    Session* session = session_from_handle(handle);
+    std::shared_ptr<Session> session = session_from_handle(handle);
     if (session == nullptr) {
         throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
         return nullptr;
@@ -288,7 +396,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeCancel(
     JNIEnv* /* env */,
     jobject /* thiz */,
     jlong handle) {
-    Session* session = session_from_handle(handle);
+    std::shared_ptr<Session> session = session_from_handle(handle);
     if (session != nullptr) session->cancel_generation.store(true);
 }
 
@@ -297,12 +405,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeFree(
     JNIEnv* /* env */,
     jobject /* thiz */,
     jlong handle) {
-    Session* session = session_from_handle(handle);
+    std::shared_ptr<Session> session = remove_session(handle);
     if (session == nullptr) {
         return;
     }
+    // Удаление из реестра запрещает новые вызовы; shared_ptr держит сессию живой
+    // до завершения уже начавшегося nativeGenerate. Unlock происходит до деструктора.
     std::lock_guard<std::mutex> guard(session->mu);
-    delete session;  // деструктор освобождает ctx и model
 }
 
 extern "C" JNIEXPORT jstring JNICALL
