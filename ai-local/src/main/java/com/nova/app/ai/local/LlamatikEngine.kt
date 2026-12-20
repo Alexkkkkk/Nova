@@ -1,5 +1,6 @@
 package com.nova.app.ai.local
 
+import android.util.Log
 import com.llamatik.core.platform.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -13,15 +14,19 @@ data class LoadParams(
     val contextLength: Int = 1024,
     val threads: Int = 4,
     val batchSize: Int = 128,
-    val maxTokens: Int = 256,
+    val maxTokens: Int = 192,
     val temperature: Float = 0.7f,
     val topP: Float = 0.95f,
     val topK: Int = 40,
     val repeatPenalty: Float = 1.1f,
     val useMmap: Boolean = true,
-    val flashAttention: Boolean = true,
-    val enableMtp: Boolean = true,
-    val draftLen: Int = 3
+    // Keep this off for the CPU baseline: support is backend/build dependent and
+    // the target Snapdragon 680 uses the prebuilt CPU-oriented Llamatik artifact.
+    val flashAttention: Boolean = false,
+    // MTP must be benchmarked separately from the memory/repack decision. It can
+    // change both startup memory and decode timing on low-end CPUs.
+    val enableMtp: Boolean = false,
+    val draftLen: Int = 2
 )
 
 /**
@@ -87,11 +92,25 @@ class LlamatikEngine {
             close(IllegalStateException("Модель Llamatik не загружена"))
             return@callbackFlow
         }
+        var firstDelta = true
         LlamaBridge.generateWithContextStream(
             system = system,
             context = context,
             user = user,
-            onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
+            onDelta = { delta ->
+                if (delta.isNotEmpty()) {
+                    if (firstDelta) {
+                        firstDelta = false
+                        // Log shape only, never user/model text: this distinguishes
+                        // an empty/EOS-like response from a delayed normal response.
+                        Log.i(
+                            "NovaLlamatik",
+                            "first delta: chars=${delta.length}, codePoints=${delta.codePointCount(0, delta.length)}"
+                        )
+                    }
+                    trySend(delta)
+                }
+            },
             onDone = { close() },
             onError = { message -> close(IllegalStateException(message)) }
         )

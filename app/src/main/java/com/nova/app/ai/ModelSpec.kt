@@ -46,7 +46,9 @@ object ModelCatalog {
         // Этот же Q4_K_M-файл скачивается scripts/prepare_local_model.sh и
         // вкладывается в release APK как assets/nova-model.gguf. Профиль обязан
         // совпадать с реальным GGUF: ModelManager проверяет размер побайтно.
-        ModelSpec("qwen25-15b-q4km", "Qwen2.5 1.5B Q4_K_M (встроенная, рекомендуется)",
+        // The bundled model remains available for compatibility, but is not a
+        // good default performance target on Snapdragon 680-class devices.
+        ModelSpec("qwen25-15b-q4km", "Qwen2.5 1.5B Q4_K_M (встроенная, экспериментальная на слабых устройствах)",
             "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
             986_048_768L, 32_768, 2048, 28, 2, 128, "q4_k_m"),
