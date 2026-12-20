@@ -43,3 +43,22 @@ because those host tools are absent. A successful build and `isVulkanAvailable`
 result are not sufficient device validation: test `gpuLayers` separately on the
 target handset and record first-token latency, PSS, thermal status, and fallback
 reason.
+
+## Benchmark caveats
+
+The upstream llama.cpp header marks `type_k`, `type_v`, and Flash Attention as
+experimental. Nova therefore treats q8_0 KV-cache results as candidates that must
+be validated on the target device, not as a universal quality or stability claim.
+The upstream performance guidance also recommends starting with one CPU thread
+and increasing gradually, because oversubscription can make generation slower.
+
+Android documents `getProcessMemoryInfo()` as a debugging or user-facing process
+management API and limits its sampling rate on Android Q and newer. The benchmark
+runner records PSS after a run; it does not poll continuously or claim byte-level
+peak-RSS accuracy.
+
+Sources:
+
+- [llama.cpp API header](https://raw.githubusercontent.com/ggml-org/llama.cpp/master/include/llama.h)
+- [llama.cpp token-generation performance tips](https://raw.githubusercontent.com/ggml-org/llama.cpp/master/docs/development/token_generation_performance_tips.md)
+- [Android ActivityManager memory API](https://developer.android.com/reference/android/app/ActivityManager#getProcessMemoryInfo(int[]))
