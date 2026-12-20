@@ -674,16 +674,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _streaming.value = ""
         val startedAt = System.currentTimeMillis()
         try {
+            RuntimeDiagnostics.mark(getApplication(), "generate:ensure-start", "historyMessages=${history.size}")
             ensureBundledModel()
+            RuntimeDiagnostics.mark(
+                getApplication(),
+                "generate:ensure-done",
+                "elapsedMs=${System.currentTimeMillis() - startedAt}; ready=${localRuntime.isReady()}; backend=${localRuntime.snapshot.value.backend ?: "none"}"
+            )
             // Стримим токены в UI, пока модель их выдаёт: первый чанк появляется
             // заметно раньше полного ответа, что критично на 8 ГБ устройстве.
             val completed = withTimeoutOrNull(GENERATION_TIMEOUT_MS) {
+                RuntimeDiagnostics.mark(getApplication(), "generate:stream-start", "elapsedMs=${System.currentTimeMillis() - startedAt}")
                 streamLocally(history).collect { chunk ->
                     sb.append(chunk)
                     _streaming.value = sb.toString()
                 }
                 true
             } ?: false
+            RuntimeDiagnostics.mark(
+                getApplication(),
+                "generate:stream-done",
+                "completed=$completed; elapsedMs=${System.currentTimeMillis() - startedAt}; chars=${sb.length}"
+            )
             if (!completed) {
                 val timeoutMessage = "Нативная модель не завершила генерацию за 180 секунд. Ниже показан ответ резервного режима, не ответ Qwen."
                 RuntimeDiagnostics.mark(getApplication(), "generate:timeout", timeoutMessage)

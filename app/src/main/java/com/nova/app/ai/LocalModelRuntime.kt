@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 sealed class LocalAiState {
     data object Idle : LocalAiState()
@@ -64,6 +66,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     val snapshot: StateFlow<RuntimeSnapshot> = _snapshot.asStateFlow()
     private var current: ModelSpec? = null
     private val loadMutex = Mutex()
+    /** Один native context не должен одновременно грузиться и генерировать. */
+    private val operationMutex = Mutex()
+    private val operationIds = AtomicLong(0)
 
     /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
      *  используется, если библиотека Llamatik не поднялась. */
@@ -72,9 +77,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
-    suspend fun initialize(spec: ModelSpec, profile: InferenceProfile? = null) = loadMutex.withLock {
+    suspend fun initialize(spec: ModelSpec, profile: InferenceProfile? = null) = operationMutex.withLock {
+        val operationId = operationIds.incrementAndGet()
+        RuntimeDiagnostics.mark(
+            context,
+            "initialize:enter",
+            "operation=$operationId; profile=${profile?.name ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
+            spec.fileName
+        )
+        loadMutex.withLock {
         if (profile == null && current == spec && isReady()) {
-            RuntimeDiagnostics.mark(context, "initialize:reused", "requested model is already ready", spec.fileName)
+            RuntimeDiagnostics.mark(context, "initialize:reused", "operation=$operationId; requested model is already ready", spec.fileName)
             return@withLock
         }
         withContext(Dispatchers.IO) {
@@ -189,17 +202,20 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             throw t
         }
         }
+        }
     }
 
     /** Стриминг ответа по истории диалога. */
     fun generate(messages: List<Pair<String, String>>): Flow<String> {
+        val operationId = operationIds.incrementAndGet()
+        val enteredAt = System.currentTimeMillis()
         val fallback = fallbackEngine
         if (fallback != null) {
             val startedAt = System.currentTimeMillis()
             var emittedChars = 0
             var firstChunkAt: Long? = null
             RuntimeDiagnostics.mark(context, "generate:jni-start", "starting JNI token generation", current?.fileName ?: "")
-            return fallback.generateStream(messages)
+            return guardedGeneration(operationId, enteredAt, fallback.generateStream(messages)
             .onEach {
                 emittedChars += it.length
                 if (firstChunkAt == null) {
@@ -236,7 +252,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 }
                 throw error
             }
-            .flowOn(Dispatchers.Default)
+            .flowOn(Dispatchers.Default))
         }
         if (!engine.isReady) return flow { error("Локальная модель не инициализирована") }
 
@@ -253,7 +269,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         var startedAt = 0L
         var emittedChars = 0
         var firstChunkAt: Long? = null
-        return engine.streamChat(messages)
+        return guardedGeneration(operationId, enteredAt, engine.streamChat(messages)
             .onStart {
                 startedAt = System.currentTimeMillis()
                 emittedChars = 0
@@ -305,7 +321,28 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     )
                 }
             }
-            .flowOn(Dispatchers.Default)
+            .flowOn(Dispatchers.Default))
+    }
+
+    /** Удерживает mutex на всём холодном Flow и показывает время ожидания контекста. */
+    private fun guardedGeneration(operationId: Long, enteredAt: Long, source: Flow<String>): Flow<String> = flow {
+        val lockWaitStarted = System.currentTimeMillis()
+        operationMutex.withLock {
+            val waitedMs = System.currentTimeMillis() - lockWaitStarted
+            RuntimeDiagnostics.mark(
+                context,
+                "generate:lock-acquired",
+                "operation=$operationId; waitedMs=$waitedMs; sinceDispatchMs=${System.currentTimeMillis() - enteredAt}",
+                current?.fileName ?: ""
+            )
+            emitAll(source)
+            RuntimeDiagnostics.mark(
+                context,
+                "generate:lock-released",
+                "operation=$operationId; elapsedMs=${System.currentTimeMillis() - enteredAt}",
+                current?.fileName ?: ""
+            )
+        }
     }
 
     fun generateSync(messages: List<Pair<String, String>>): String {
