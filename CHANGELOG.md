@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.19 — 2026-12-20
+
+### Snapdragon 680 local inference optimization
+
+- Added a dedicated SM6225/Snapdragon 680 profile for Xiaomi 2201117TG with conservative `threads=2`, `batch=64`, `context=1024` and `maxTokens=192` defaults.
+- Passed the selected prefill batch into the native llama.cpp context and recorded native prefill timing in diagnostics.
+- Kept Arm KleidiAI enabled for `arm64-v8a` without forcing unsupported CPU instruction sets or treating Adreno 610 as a newer Snapdragon GPU.
+- Synchronized the app and `ai-local` thermal profiles and documented Vulkan as a separate experimental backend rather than enabling an unverified GPU path.
+- Refreshed the reproducible SFT corpus manifest and CI validation metadata.
+
 ## v0.8.18 — 2026-12-20
 
 ### Local inference performance and diagnostics

@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 283,
+  "dialogues": 284,
   "sources": [
     {
       "source": "README.md",
@@ -88,8 +88,8 @@
     },
     {
       "source": "docs/mobile-inference.md",
-      "sha256": "363125e882f378d6438a368dd416bff77e1d8b12fba1e1057707cbd18bcd3c15",
-      "chars": 5296
+      "sha256": "fa8034c6102d694bb88b889c8dba4b29c11efc01be1ebcafcf1c460e28731c07",
+      "chars": 5692
     },
     {
       "source": "docs/next-gen-memory-solutions.md",
