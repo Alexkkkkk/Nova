@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.8.23 — 2026-12-20
+
+### Snapdragon inference diagnostics
+
+- Added a sequential diagnostics runner for every catalog model, covering file
+  validation, memory, native backend loading, smoke generation, and a quality
+  generation probe.
+- Diagnostics now report the failing stage and reason, backend, threads, batch,
+  context, PSS, RAM budget, load time, first-chunk latency, and output size.
+- Stabilized the Snapdragon 680 CPU baseline by disabling unverified Flash
+  Attention and MTP by default and marking the bundled 1.5B model experimental
+  on low-end devices.
+- Added privacy-safe first-delta shape logging without recording model or user
+  text.
+- Verified Python tests, Android unit tests, lint, native JNI checks, and debug
+  APK build in GitHub Actions.
+
 ## v0.8.21 — 2026-12-20
 
 ### CI stability and memory-profile regression coverage
