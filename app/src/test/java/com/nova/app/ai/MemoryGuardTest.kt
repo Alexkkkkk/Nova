@@ -19,6 +19,15 @@ class MemoryGuardTest {
     }
 
     @Test
+    fun reserveIsBoundedAndMonotonicAcrossMemoryPressure() {
+        val samples = listOf(0L, 128_000_000L, 512_000_000L, 1_000_000_000L, 2_000_000_000L)
+        val safe = samples.map { MemoryGuard.safeAvailableBytes(it) }
+
+        assertTrue(safe.zip(samples).all { (usable, available) -> usable in 0L..available })
+        assertTrue(safe.zipWithNext().all { (left, right) -> left <= right })
+    }
+
+    @Test
     fun allowsWhenAvailableMemoryCoversModelKvAndOverhead() {
         val budget = MemoryBudget(
             modelBytes = 400_000_000L,
