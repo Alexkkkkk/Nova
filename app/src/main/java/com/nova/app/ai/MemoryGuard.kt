@@ -2,6 +2,7 @@ package com.nova.app.ai
 
 import android.app.ActivityManager
 import android.content.Context
+import kotlin.math.max
 
 data class MemoryBudget(val modelBytes: Long, val kvBytes: Long, val overheadBytes: Long = 500_000_000L) {
     /**
@@ -25,6 +26,24 @@ object MemoryGuard {
      *  полный contextLength модели в бюджет памяти не закладывается. */
     const val MAX_BUDGET_CONTEXT_TOKENS = 4096
 
+    /**
+     * ActivityManager.availMem is a system-wide snapshot, not a process budget.
+     * Keep a reserve for Android, the UI and native allocator fragmentation before
+     * deciding whether a model/context combination is safe.
+     */
+    const val INFERENCE_RESERVE_PERCENT = 15L
+
+    fun safeAvailableBytes(
+        availableBytes: Long,
+        lowMemory: Boolean = false,
+        thresholdBytes: Long = 0L
+    ): Long {
+        if (lowMemory || availableBytes <= 0L) return 0L
+        val percentageReserve = availableBytes * INFERENCE_RESERVE_PERCENT / 100L
+        val reserve = max(percentageReserve, thresholdBytes.coerceAtLeast(0L))
+        return (availableBytes - reserve).coerceAtLeast(0L)
+    }
+
     fun budget(spec: ModelSpec, contextTokens: Int): MemoryBudget =
         MemoryBudget(spec.sizeBytes, spec.kvBytes(contextTokens.coerceAtMost(MAX_BUDGET_CONTEXT_TOKENS)))
 
@@ -42,18 +61,22 @@ object MemoryGuard {
     fun decide(context: Context, spec: ModelSpec, contextTokens: Int): MemoryDecision {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return decide(info.availMem, budget(spec, contextTokens))
+        return decide(
+            safeAvailableBytes(info.availMem, info.lowMemory, info.threshold),
+            budget(spec, contextTokens)
+        )
     }
 
     /** Возвращает первый контекст из безопасной лестницы или null. */
     fun fittingContext(context: Context, spec: ModelSpec, requested: Int): Int? {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        val safeAvailable = safeAvailableBytes(info.availMem, info.lowMemory, info.threshold)
         val candidates = listOf(requested, 1024, 768, 512, 256, 128)
             .filter { it in 128..requested && it <= spec.contextLength }
             .distinct()
             .sortedDescending()
-        return candidates.firstOrNull { info.availMem >= budget(spec, it).requiredBytes }
+        return candidates.firstOrNull { safeAvailable >= budget(spec, it).requiredBytes }
     }
 
     fun hasDiskSpace(context: Context, bytes: Long, reservePercent: Int = 20): Boolean {

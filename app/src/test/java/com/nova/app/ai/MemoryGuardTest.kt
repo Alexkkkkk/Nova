@@ -1,10 +1,23 @@
 package com.nova.app.ai
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemoryGuardTest {
+    @Test
+    fun reservesMemoryForAndroidAndNativeAllocator() {
+        val available = 2_000_000_000L
+        assertEquals(1_700_000_000L, MemoryGuard.safeAvailableBytes(available))
+        assertEquals(1_600_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
+    }
+
+    @Test
+    fun lowMemoryNeverApprovesInferenceBudget() {
+        assertEquals(0L, MemoryGuard.safeAvailableBytes(2_000_000_000L, lowMemory = true))
+    }
+
     @Test
     fun allowsWhenAvailableMemoryCoversModelKvAndOverhead() {
         val budget = MemoryBudget(

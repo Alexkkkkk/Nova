@@ -19,6 +19,21 @@ profiles are rejected unless Flash Attention is enabled. `MemoryMetrics` records
 the process PSS in KB, and `chooseForMemory()` prefers the lowest-PSS candidate
 that is no slower than 1.5x the baseline first-chunk latency.
 
+## Reserve-aware memory adaptation
+
+`MemoryGuard` no longer treats `ActivityManager.MemoryInfo.availMem` as a fully
+allocatable process budget. Android documents `availMem` as a system-wide,
+non-absolute snapshot, so model admission now keeps the larger of the system
+`threshold` and a 15% reserve for the UI, native allocator fragmentation and
+background reclaim. When the resulting safe budget is insufficient, the runtime
+walks down the existing context ladder (1024, 768, 512, 256, 128) before
+rejecting the model. This is an adaptive memory policy, not a claim that PSS is
+bounded exactly; the target device still needs a `dumpsys meminfo` benchmark.
+
+KV-cache quantization, Flash Attention, Vulkan/OpenCL and MTP remain opt-in
+experiments. They must be compared on the same handset and prompt because the
+upstream llama.cpp API marks cache types and some context options experimental.
+
 The JNI fallback now sets `n_ubatch` and Flash Attention explicitly and exposes
 `LlamaCppEngine.applyProfile()`. Applying a profile recreates the context while
 keeping the mapped model weights. GPU layers are intentionally rejected by this

@@ -17,8 +17,10 @@ import com.nova.app.ai.ModelDiagnosticsProgress
 import com.nova.app.ai.ModelDiagnosticsRunner
 import com.nova.app.ai.ModelCatalog
 import com.nova.app.ai.ModelSpec
+import com.nova.app.ai.ModelManager
 import com.nova.app.ai.PromptBudget
 import com.nova.app.ai.RuntimeSnapshot
+import com.nova.app.ai.ThermalScheduler
 import com.nova.app.ai.TokenEstimator
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
