@@ -84,7 +84,9 @@ class UnifiedEngine(
                         maxTokens = maxTokensOverride ?: thermal.maxTokens,
                         // repack удваивает mmap-образ — при нехватке памяти отключаем.
                         useMmap = true,
-                        enableMtp = repack.allowRepack
+                        // Keep MTP out of the baseline. Its effect must be measured
+                        // independently from the memory/repack decision.
+                        enableMtp = false
                     )
                 )
                 if (ok) {

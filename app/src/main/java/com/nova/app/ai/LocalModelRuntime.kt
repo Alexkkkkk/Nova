@@ -179,7 +179,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(
                 context,
                 "ready:${engine.backendName ?: "native"}",
-                "native runtime ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=requested",
+                "native runtime ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
                 file.absolutePath,
                 safeContext
             )
@@ -243,7 +243,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         val backendName = engine.backendName ?: "native"
         val inference = _snapshot.value.inference
         val inferenceInfo = inference?.let {
-            "profile=${it.deviceProfile}; threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=requested"
+                "profile=${it.deviceProfile}; threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
