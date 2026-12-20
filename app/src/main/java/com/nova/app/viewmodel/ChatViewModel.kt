@@ -13,6 +13,8 @@ import com.nova.app.ai.LlamaCppEngine
 import com.nova.app.ai.LocalAiEngine
 import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.LocalModelRuntime
+import com.nova.app.ai.ModelDiagnosticsProgress
+import com.nova.app.ai.ModelDiagnosticsRunner
 import com.nova.app.ai.ModelCatalog
 import com.nova.app.ai.ModelSpec
 import com.nova.app.ai.PromptBudget
@@ -61,6 +63,26 @@ data class OptimizationUiState(
     val error: String? = null
 )
 
+data class ModelDiagnosticsUiState(
+    val running: Boolean = false,
+    val currentModelId: String? = null,
+    val currentStage: String = "",
+    val completed: Int = 0,
+    val total: Int = 0,
+    val results: List<com.nova.app.ai.ModelDiagnosticResult> = emptyList(),
+    val finishedMessage: String? = null
+)
+
+private fun ModelDiagnosticsProgress.toUiState() = ModelDiagnosticsUiState(
+    running = running,
+    currentModelId = currentModelId,
+    currentStage = currentStage,
+    completed = completed,
+    total = total,
+    results = results,
+    finishedMessage = finishedMessage
+)
+
 data class UiMessage(
     val id: Long,
     val role: String,
@@ -105,6 +127,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val runtimeSnapshot: StateFlow<RuntimeSnapshot> = localRuntime.snapshot
     private val _optimizationState = MutableStateFlow(OptimizationUiState())
     val optimizationState: StateFlow<OptimizationUiState> = _optimizationState
+    private val _modelDiagnostics = MutableStateFlow(ModelDiagnosticsUiState())
+    val modelDiagnostics: StateFlow<ModelDiagnosticsUiState> = _modelDiagnostics
+    private var diagnosticsJob: kotlinx.coroutines.Job? = null
 
     private var bundledModelChecked = false
 
@@ -335,6 +360,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _error.value = error.message ?: "Не удалось загрузить модель"
             }
         }
+    }
+
+    fun runModelDiagnostics() {
+        if (diagnosticsJob?.isActive == true) return
+        diagnosticsJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                ModelDiagnosticsRunner(localRuntime).runAll(ModelCatalog.models) { progress ->
+                    _modelDiagnostics.value = progress.toUiState()
+                }
+            } catch (error: Throwable) {
+                _modelDiagnostics.value = _modelDiagnostics.value.copy(
+                    running = false,
+                    finishedMessage = "Диагностика остановлена: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
+        }
+    }
+
+    fun stopModelDiagnostics() {
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
+        if (_modelDiagnostics.value.running) {
+            _modelDiagnostics.value = _modelDiagnostics.value.copy(
+                running = false,
+                finishedMessage = "Диагностика остановлена пользователем"
+            )
+        }
+        localRuntime.close()
     }
 
     fun connectGitHub(token: String) {
