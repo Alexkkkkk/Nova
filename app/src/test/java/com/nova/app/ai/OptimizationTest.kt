@@ -3,10 +3,19 @@ package com.nova.app.ai
 import com.nova.app.ai.opt.BenchmarkResult
 import com.nova.app.ai.opt.InferenceProfile
 import com.nova.app.ai.opt.OptimizationAdvisor
+import com.nova.app.ai.opt.OptimizationAuditLogger
+import com.nova.app.ai.opt.OptimizationDecision
 import com.nova.app.ai.opt.SafetyGuard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 class OptimizationTest {
     private fun result(
@@ -25,6 +34,15 @@ class OptimizationTest {
             result(InferenceProfile(threads = 6), 10_000, 60_000)
         ))
         assertEquals(12_000L, best?.firstChunkMs)
+    }
+
+    @Test fun selectionIsDeterministicWhenCandidatesHaveEqualLatency() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 35_000, 45_000)
+        val slowerDecode = result(InferenceProfile(context = 512), 12_000, 44_000)
+        val fasterDecode = result(InferenceProfile(context = 768), 12_000, 43_000)
+
+        assertEquals(fasterDecode, OptimizationAdvisor.choose(base, listOf(slowerDecode, fasterDecode)))
+        assertEquals(fasterDecode, OptimizationAdvisor.choose(base, listOf(fasterDecode, slowerDecode)))
     }
 
     @Test fun rejectsFallbackAndLowMemory() {
@@ -104,6 +122,26 @@ class OptimizationTest {
         assertEquals(InferenceProfile.MEMORY_SAVER, restored)
     }
 
+    @Test fun memoryCandidatesAreUniqueAndKeepCurrentSafeConfiguration() {
+        val current = InferenceProfile(context = 1024)
+        val candidates = OptimizationAdvisor.candidatesForMemory(current)
+
+        assertEquals(candidates.size, candidates.toSet().size)
+        assertEquals(current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true), candidates.first())
+        candidates.forEach(SafetyGuard::requireSafe)
+    }
+
+    @Test fun malformedProfileJsonIsRejectedBySafetyConstructor() {
+        val malformed = """{"threads":0,"batch":1,"microBatch":1,"context":128}"""
+
+        try {
+            InferenceProfile.fromJson(malformed)
+            error("Unsafe profile JSON must not be accepted")
+        } catch (expected: IllegalArgumentException) {
+            assertNotEquals("", expected.message)
+        }
+    }
+
     @Test fun benchmarkResultReportsPssDeltaAndTokensPerSecond() {
         val result = BenchmarkResult(
             profile = InferenceProfile.SAFE_BASELINE,
@@ -115,5 +153,44 @@ class OptimizationTest {
         )
         assertEquals(200L, result.pssDeltaKb)
         assertEquals(10.0, result.tokensPerSecond, 0.001)
+    }
+
+    @Test fun auditLoggerKeepsConcurrentDecisionRecordsAsCompleteJsonLines() {
+        val directory = Files.createTempDirectory("nova-opt-audit").toFile()
+        val logger = OptimizationAuditLogger(directory)
+        val workers = 4
+        val recordsPerWorker = 10
+        val executor = Executors.newFixedThreadPool(workers)
+        val done = CountDownLatch(workers)
+        val baseline = result(InferenceProfile.SAFE_BASELINE, 1_000, 2_000)
+
+        repeat(workers) { worker ->
+            executor.execute {
+                try {
+                    repeat(recordsPerWorker) { index ->
+                        logger.append(
+                            OptimizationDecision(
+                                modelHash = "model-$worker-$index",
+                                baseline = baseline,
+                                chosen = null,
+                                rejected = listOf(InferenceProfile.MEMORY_SAVER to "test")
+                            )
+                        )
+                    }
+                } finally {
+                    done.countDown()
+                }
+            }
+        }
+        done.await()
+        executor.shutdown()
+
+        val lines = File(directory, "opt-decisions.jsonl").readLines()
+        assertEquals(workers * recordsPerWorker, lines.size)
+        lines.forEach { line ->
+            val json = JSONObject(line)
+            assertTrue(json.getString("modelHash").startsWith("model-"))
+            assertTrue(json.getJSONObject("baseline").has("pssDeltaKb"))
+        }
     }
 }

@@ -28,6 +28,39 @@ class MemoryGuardTest {
     }
 
     @Test
+    fun reserveUsesTheStricterOfPercentageAndSystemThreshold() {
+        val available = 1_000_000_000L
+
+        assertEquals(850_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 100_000_000L))
+        assertEquals(600_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
+        assertEquals(850_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = -1L))
+    }
+
+    @Test
+    fun reserveDoesNotOverflowForLargeTelemetryValues() {
+        val safe = MemoryGuard.safeAvailableBytes(Long.MAX_VALUE)
+        val expectedReserve = (Long.MAX_VALUE / 100L) * 15L +
+            (Long.MAX_VALUE % 100L) * 15L / 100L
+
+        assertTrue(safe > 0L)
+        assertEquals(Long.MAX_VALUE - expectedReserve, safe)
+    }
+
+    @Test
+    fun zeroAndNegativeAvailableMemoryAlwaysProduceZeroBudget() {
+        assertEquals(0L, MemoryGuard.safeAvailableBytes(0L))
+        assertEquals(0L, MemoryGuard.safeAvailableBytes(-1L))
+    }
+
+    @Test
+    fun modelBudgetClampsContextToMemoryPlanningLimit() {
+        val spec = ModelCatalog.byId("qwen25-05b-q4km")!!
+
+        assertEquals(MemoryGuard.budget(spec, 4096), MemoryGuard.budget(spec, 8192))
+        assertEquals(MemoryGuard.budget(spec, 1), MemoryGuard.budget(spec, 0))
+    }
+
+    @Test
     fun allowsWhenAvailableMemoryCoversModelKvAndOverhead() {
         val budget = MemoryBudget(
             modelBytes = 400_000_000L,

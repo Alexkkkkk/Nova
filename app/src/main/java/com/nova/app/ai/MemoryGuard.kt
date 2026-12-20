@@ -39,7 +39,11 @@ object MemoryGuard {
         thresholdBytes: Long = 0L
     ): Long {
         if (lowMemory || availableBytes <= 0L) return 0L
-        val percentageReserve = availableBytes * INFERENCE_RESERVE_PERCENT / 100L
+        // Делим до умножения, чтобы policy оставалась корректной для любых
+        // Long-sized telemetry inputs, а не только для обычной RAM устройства.
+        val percentageReserve =
+            (availableBytes / 100L) * INFERENCE_RESERVE_PERCENT +
+                (availableBytes % 100L) * INFERENCE_RESERVE_PERCENT / 100L
         val reserve = max(percentageReserve, thresholdBytes.coerceAtLeast(0L))
         return (availableBytes - reserve).coerceAtLeast(0L)
     }
