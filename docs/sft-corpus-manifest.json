@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 257,
+  "dialogues": 283,
   "sources": [
     {
       "source": "README.md",
@@ -88,13 +88,18 @@
     },
     {
       "source": "docs/mobile-inference.md",
-      "sha256": "9382468619da828effdfd2939db9b81917e84d068243ea7db1feebcff4e55983",
-      "chars": 4824
+      "sha256": "363125e882f378d6438a368dd416bff77e1d8b12fba1e1057707cbd18bcd3c15",
+      "chars": 5296
     },
     {
       "source": "docs/next-gen-memory-solutions.md",
       "sha256": "ebe5dfa2bd88c0d554d50c348e7c9da5cd0a91e5d129206a06542e53ed9d45d6",
       "chars": 5032
+    },
+    {
+      "source": "docs/optimization-research-2026-12.md",
+      "sha256": "6b583ad0c732cf8d14070aab74d708fbabc3fd3e9f0a6d638eb68207931f1f6c",
+      "chars": 9284
     },
     {
       "source": "docs/proteus.md",
