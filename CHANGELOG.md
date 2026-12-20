@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.8.21 — 2026-12-20
+
+### CI stability and memory-profile regression coverage
+
+- Refreshed the reproducible SFT corpus manifest to include the current inference
+  documentation and all 288 generated dialogues.
+- Corrected the memory-profile test fixture to respect the existing 1.5x
+  first-chunk latency budget without weakening the production selection policy.
+- Added regression checks for the exact latency boundary, slower candidates,
+  fallback results, and low-memory results.
+- Included the memory-aware local inference changes from v0.8.20 with passing
+  Python tests, Android unit tests, lint, native JNI checks, and debug APK builds.
+
 ## v0.8.20 — 2026-12-20
 
 ### Memory-aware local inference
