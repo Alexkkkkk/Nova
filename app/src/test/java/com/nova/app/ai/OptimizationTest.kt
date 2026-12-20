@@ -103,4 +103,17 @@ class OptimizationTest {
         val restored = InferenceProfile.fromJson(InferenceProfile.MEMORY_SAVER.toJson())
         assertEquals(InferenceProfile.MEMORY_SAVER, restored)
     }
+
+    @Test fun benchmarkResultReportsPssDeltaAndTokensPerSecond() {
+        val result = BenchmarkResult(
+            profile = InferenceProfile.SAFE_BASELINE,
+            firstChunkMs = 1_000,
+            elapsedMs = 2_000,
+            outputTokens = 20,
+            pssKb = 1_200,
+            pssBeforeKb = 1_000
+        )
+        assertEquals(200L, result.pssDeltaKb)
+        assertEquals(10.0, result.tokensPerSecond, 0.001)
+    }
 }

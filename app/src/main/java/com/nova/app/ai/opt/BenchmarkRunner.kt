@@ -2,6 +2,7 @@ package com.nova.app.ai.opt
 
 import android.content.Context
 import android.os.SystemClock
+import com.nova.app.ai.TokenEstimator
 import kotlin.math.max
 
 /**
@@ -19,14 +20,15 @@ class BenchmarkRunner(private val context: Context) {
         SafetyGuard.requireSafe(profile)
         check(apply(profile)) { "Профиль не удалось применить" }
 
+        val pssBefore = MemoryMetrics.currentPssKb(context)
         val started = SystemClock.elapsedRealtime()
         var firstChunkMs: Long? = null
-        var chars = 0
+        val output = StringBuilder()
         generate { chunk ->
             if (chunk.isNotEmpty() && firstChunkMs == null) {
                 firstChunkMs = SystemClock.elapsedRealtime() - started
             }
-            chars += chunk.length
+            output.append(chunk)
         }
         val elapsed = max(0L, SystemClock.elapsedRealtime() - started)
         val pss = MemoryMetrics.currentPssKb(context)
@@ -35,14 +37,13 @@ class BenchmarkRunner(private val context: Context) {
             profile = profile,
             firstChunkMs = firstChunkMs ?: elapsed,
             elapsedMs = elapsed,
-            outputTokens = estimateTokens(chars),
+            outputTokens = TokenEstimator.estimate(output.toString()),
             lowMemory = isLowMemory(),
             fallbackReason = fallback,
-            pssKb = pss
+            pssKb = pss,
+            pssBeforeKb = pssBefore
         )
     }
-
-    private fun estimateTokens(chars: Int): Int = max(0, chars / 4)
 
     private fun isLowMemory(): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
