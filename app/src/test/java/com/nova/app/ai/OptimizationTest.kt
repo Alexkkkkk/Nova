@@ -50,10 +50,48 @@ class OptimizationTest {
             .copy(pssKb = 1_200_000)
         val selected = OptimizationAdvisor.chooseForMemory(base, listOf(
             result(InferenceProfile(context = 1024), 25_000, 42_000).copy(pssKb = 1_100_000),
-            result(InferenceProfile(context = 512), 35_000, 48_000).copy(pssKb = 1_000_000),
+            result(InferenceProfile(context = 512), 30_000, 48_000).copy(pssKb = 1_000_000),
             result(InferenceProfile(context = 512), 40_000, 50_000, lowMemory = true).copy(pssKb = 900_000)
         ))
         assertEquals(1_000_000L, selected?.pssKb)
+    }
+
+    @Test fun memoryChoiceRejectsCandidateOutsideLatencyBudget() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_200_000)
+        val acceptable = result(InferenceProfile.SAFE_BASELINE, 25_000, 42_000)
+            .copy(pssKb = 1_100_000)
+        val tooSlow = result(InferenceProfile.MEMORY_SAVER, 35_000, 48_000)
+            .copy(pssKb = 1_000_000)
+        assertEquals(acceptable, OptimizationAdvisor.chooseForMemory(base, listOf(tooSlow, acceptable)))
+        assertNull(OptimizationAdvisor.chooseForMemory(base, listOf(tooSlow)))
+    }
+
+    @Test fun memoryChoiceIncludesExactLatencyBoundary() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_200_000)
+        val boundary = result(InferenceProfile.MEMORY_SAVER, 30_000, 48_000)
+            .copy(pssKb = 1_000_000)
+        assertEquals(boundary, OptimizationAdvisor.chooseForMemory(base, listOf(boundary)))
+        assertNull(OptimizationAdvisor.chooseForMemory(base, listOf(boundary.copy(firstChunkMs = 30_001))))
+    }
+
+    @Test fun memoryChoiceRejectsFallbackWithinLatencyBudget() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_200_000)
+        val eligible = result(InferenceProfile.MEMORY_SAVER, 25_000, 48_000)
+            .copy(pssKb = 1_000_000)
+        assertEquals(eligible, OptimizationAdvisor.chooseForMemory(base, listOf(eligible)))
+        assertNull(OptimizationAdvisor.chooseForMemory(base, listOf(eligible.copy(fallbackReason = "vulkan_missing"))))
+    }
+
+    @Test fun memoryChoiceRejectsLowMemoryWithinLatencyBudget() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_200_000)
+        val eligible = result(InferenceProfile.MEMORY_SAVER, 25_000, 48_000)
+            .copy(pssKb = 1_000_000)
+        assertEquals(eligible, OptimizationAdvisor.chooseForMemory(base, listOf(eligible)))
+        assertNull(OptimizationAdvisor.chooseForMemory(base, listOf(eligible.copy(lowMemory = true))))
     }
 
     @Test(expected = IllegalArgumentException::class)

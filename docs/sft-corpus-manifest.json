@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 284,
+  "dialogues": 288,
   "sources": [
     {
       "source": "README.md",
@@ -60,6 +60,11 @@
       "source": "docs/github-integration.md",
       "sha256": "946ebe92e3886e8507fea550fb88b052f4e9932caae3f9d43b9e1ec51af94e63",
       "chars": 2581
+    },
+    {
+      "source": "docs/inference-optimization.md",
+      "sha256": "e4b1f58438ba7080a7f88b7b2f8fc4b188ce44cab15365797d05ce2c23cacf03",
+      "chars": 3480
     },
     {
       "source": "docs/kimi-k3.md",
