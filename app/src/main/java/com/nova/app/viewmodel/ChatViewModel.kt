@@ -55,6 +55,12 @@ data class GitHubUiState(
     val error: String? = null
 )
 
+data class OptimizationUiState(
+    val running: Boolean = false,
+    val message: String? = null,
+    val error: String? = null
+)
+
 data class UiMessage(
     val id: Long,
     val role: String,
@@ -97,6 +103,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     val localAiState: StateFlow<LocalAiState> = localRuntime.state
     val runtimeSnapshot: StateFlow<RuntimeSnapshot> = localRuntime.snapshot
+    private val _optimizationState = MutableStateFlow(OptimizationUiState())
+    val optimizationState: StateFlow<OptimizationUiState> = _optimizationState
 
     private var bundledModelChecked = false
 
@@ -288,6 +296,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         bundledModelChecked = false
         _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
         viewModelScope.launch { ensureBundledModel() }
+    }
+
+    fun applyMemorySaver() {
+        if (_optimizationState.value.running) return
+        _optimizationState.value = OptimizationUiState(running = true)
+        viewModelScope.launch {
+            try {
+                val applied = localRuntime.applyMemorySaver()
+                _optimizationState.value = if (applied) {
+                    OptimizationUiState(
+                        message = "MEMORY_SAVER применён: context=512, KV-cache q8_0"
+                    )
+                } else {
+                    OptimizationUiState(error = "Локальный рантайм не готов")
+                }
+            } catch (error: Throwable) {
+                _optimizationState.value = OptimizationUiState(
+                    error = error.message ?: "Не удалось применить профиль памяти"
+                )
+            }
+        }
     }
 
     fun startLocalModel(spec: ModelSpec) {

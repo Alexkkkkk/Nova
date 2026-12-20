@@ -4,6 +4,7 @@ import android.content.Context
 import com.nova.app.RuntimeDiagnostics
 import com.nova.app.ai.local.EngineType
 import com.nova.app.ai.local.UnifiedEngine
+import com.nova.app.ai.opt.InferenceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,13 +69,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
-    suspend fun initialize(spec: ModelSpec) = loadMutex.withLock {
-        if (current == spec && isReady()) {
+    suspend fun initialize(spec: ModelSpec, profile: InferenceProfile? = null) = loadMutex.withLock {
+        if (profile == null && current == spec && isReady()) {
             RuntimeDiagnostics.mark(context, "initialize:reused", "requested model is already ready", spec.fileName)
             return@withLock
         }
         withContext(Dispatchers.IO) {
         try {
+            if (profile != null) {
+                fallbackEngine?.close()
+                fallbackEngine = null
+            }
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
@@ -95,8 +100,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
 
             val thermal = ThermalScheduler(context).current()
-            RuntimeDiagnostics.mark(context, "initialize:memory-check", "calculating safe context", file.absolutePath, thermal.contextTokens)
-            val safeContext = MemoryGuard.fittingContext(context, spec, thermal.contextTokens)
+            val requestedContext = profile?.context ?: thermal.contextTokens
+            RuntimeDiagnostics.mark(context, "initialize:memory-check", "calculating safe context", file.absolutePath, requestedContext)
+            val safeContext = MemoryGuard.fittingContext(context, spec, requestedContext)
                 ?: error("Модель не помещается даже при context=128: выберите меньшую модель")
             val memory = MemoryGuard.decide(context, spec, safeContext)
             _state.value = LocalAiState.Initializing
@@ -110,9 +116,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 spec.toLocalSpec(),
                 useGpu = false,
                 contextTokensOverride = safeContext,
-                threadsOverride = thermal.threads,
+                threadsOverride = profile?.threads ?: thermal.threads,
                 maxTokensOverride = thermal.maxTokens,
-                batchSizeOverride = thermal.batchSize
+                batchSizeOverride = profile?.batch ?: thermal.batchSize
             ) }.getOrElse {
                 RuntimeDiagnostics.mark(context, "initialize:llamatik-exception", it.message ?: it.javaClass.simpleName, file.absolutePath, safeContext)
                 false
@@ -122,14 +128,18 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
                 val native = LlamaCppEngine(
                     modelPath = file.absolutePath,
-                    threads = thermal.threads,
+                    threads = profile?.threads ?: thermal.threads,
                     contextTokens = safeContext,
-                    batchSize = thermal.batchSize,
+                    batchSize = profile?.batch ?: thermal.batchSize,
                     maxTokens = thermal.maxTokens,
                     fallback = LocalAiEngine()
                 )
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
                 if (native.nativeAvailable && native.probe()) {
+                    if (profile != null) {
+                        native.applyProfile(profile.copy(context = safeContext))
+                        native.applyMemoryProfile(profile.copy(context = safeContext))
+                    }
                     fallbackEngine?.close()
                     fallbackEngine = native
                     current = spec
@@ -299,6 +309,12 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     }
 
     fun currentModel(): ModelSpec? = current
+
+    suspend fun applyMemorySaver(): Boolean {
+        val spec = current ?: return false
+        initialize(spec, InferenceProfile.MEMORY_SAVER)
+        return isReady()
+    }
 
     override fun close() {
         engine.close()

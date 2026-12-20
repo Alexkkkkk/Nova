@@ -880,6 +880,8 @@ fun SettingsDialog(
     val githubState by vm.githubState.collectAsState()
     val memories by vm.memories.collectAsState()
     val aiLayers by vm.aiLayers.collectAsState()
+    val runtimeSnapshot by vm.runtimeSnapshot.collectAsState()
+    val optimizationState by vm.optimizationState.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmClearMemory by remember { mutableStateOf(false) }
@@ -957,6 +959,37 @@ fun SettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                Text(
+                    "Оптимизация локального inference",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Профиль: ${if (runtimeSnapshot.inference?.contextTokens == 512) "MEMORY_SAVER" else "SAFE_BASELINE"} · " +
+                        "backend: ${runtimeSnapshot.backend ?: "не запущен"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Потоки: ${runtimeSnapshot.inference?.threads ?: "—"} · " +
+                        "batch: ${runtimeSnapshot.inference?.batchSize ?: "—"} · " +
+                        "context: ${runtimeSnapshot.inference?.contextTokens ?: "—"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(
+                    onClick = vm::applyMemorySaver,
+                    enabled = !optimizationState.running && runtimeSnapshot.model != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (optimizationState.running) "Применяю профиль…" else "Снизить потребление памяти")
+                }
+                optimizationState.message?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                optimizationState.error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 FilledTonalButton(
                     onClick = onOpenModelCatalog,
