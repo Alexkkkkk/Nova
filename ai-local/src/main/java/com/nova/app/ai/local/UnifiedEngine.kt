@@ -33,6 +33,8 @@ class UnifiedEngine(
             else -> null
         }
 
+    val mtpEnabled: Boolean get() = llamatik?.mtpEnabled == true
+
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
         val file = ModelManager(context).modelFile(spec)
@@ -45,7 +47,10 @@ class UnifiedEngine(
         path: String,
         spec: ModelSpec,
         useGpu: Boolean = true,
-        contextTokensOverride: Int? = null
+        contextTokensOverride: Int? = null,
+        threadsOverride: Int? = null,
+        maxTokensOverride: Int? = null,
+        batchSizeOverride: Int? = null
     ): Boolean {
         lastLoadError = null
         closeActive()
@@ -74,9 +79,9 @@ class UnifiedEngine(
                     modelPath = path,
                     params = LoadParams(
                         contextLength = minOf(spec.contextLength, contextTokens),
-                        threads = thermal.threads,
-                        batchSize = thermal.batchSize,
-                        maxTokens = thermal.maxTokens,
+                        threads = threadsOverride ?: thermal.threads,
+                        batchSize = batchSizeOverride ?: thermal.batchSize,
+                        maxTokens = maxTokensOverride ?: thermal.maxTokens,
                         // repack удваивает mmap-образ — при нехватке памяти отключаем.
                         useMmap = true,
                         enableMtp = repack.allowRepack

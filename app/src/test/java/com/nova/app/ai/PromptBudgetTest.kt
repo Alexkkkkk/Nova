@@ -27,6 +27,31 @@ class PromptBudgetTest {
     }
 
     @Test
+    fun consecutiveDuplicateUserMessagesAreCompactedForInference() {
+        val input = listOf(
+            "user" to "Сколько будет 2+2",
+            "user" to "Сколько будет 2+2 ",
+            "user" to "Сколько будет 2+2"
+        )
+
+        val output = PromptBudget.fitHistory(input)
+
+        assertEquals(1, output.size)
+        assertEquals(input.last(), output.single())
+    }
+
+    @Test
+    fun duplicateQuestionAfterAssistantReplyRemainsASeparateTurn() {
+        val input = listOf(
+            "user" to "Сколько будет 2+2",
+            "assistant" to "2+2 равно 4.",
+            "user" to "Сколько будет 2+2"
+        )
+
+        assertEquals(input, PromptBudget.fitHistory(input))
+    }
+
+    @Test
     fun longHistoryFitsBudgetAndKeepsLastQuestion() {
         val input = buildList {
             repeat(80) { index ->

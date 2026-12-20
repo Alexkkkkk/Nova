@@ -49,6 +49,29 @@ fun DebugDialog(
     val events by RuntimeDiagnostics.observeEvents().collectAsState()
     val errors by RuntimeDiagnostics.observeErrors(context).collectAsState()
     val latestEvent = events.lastOrNull()
+    val latestGenerationEvent = events.lastOrNull { it.stage.startsWith("generate:") }
+    val expectedGenerationEvent = when {
+        runtime.backend.equals("Llamatik", ignoreCase = true) -> "generate:llamatik-complete"
+        runtime.backend?.startsWith("LiteRT", ignoreCase = true) == true -> "generate:litert-complete"
+        runtime.backend?.contains("JNI", ignoreCase = true) == true -> "generate:jni-complete"
+        else -> "generate:<backend>-complete"
+    }
+    val generationStatus = when {
+        latestGenerationEvent == null ->
+            "В этом процессе генерация ещё не зафиксирована; после тестового запроса ожидается $expectedGenerationEvent."
+        latestGenerationEvent.stage == "generate:response-saved" ->
+            "Ответ сформирован и сохранён. ${latestGenerationEvent.detail}"
+        latestGenerationEvent.stage.endsWith("-complete") ->
+            "Поток генерации завершён: ${latestGenerationEvent.stage} — ${latestGenerationEvent.detail}"
+        latestGenerationEvent.stage.endsWith("-first-chunk") ->
+            "Первый фрагмент получен; завершение ещё не зафиксировано. Последнее событие: ${latestGenerationEvent.stage}."
+        latestGenerationEvent.stage.endsWith("-failed") || latestGenerationEvent.stage.endsWith("-empty") ->
+            "Генерация завершилась без успешного ответа: ${latestGenerationEvent.stage} — ${latestGenerationEvent.detail}"
+        latestGenerationEvent.stage.endsWith("-cancelled") || latestGenerationEvent.stage == "generate:timeout" ->
+            "Генерация отменена или превысила тайм-аут: ${latestGenerationEvent.stage} — ${latestGenerationEvent.detail}"
+        else ->
+            "Завершение генерации пока не подтверждено. Последний этап: ${latestGenerationEvent.stage}. Ожидается $expectedGenerationEvent."
+    }
     LaunchedEffect(Unit) {
         while (true) {
             RuntimeDiagnostics.refresh(context)
@@ -57,14 +80,15 @@ fun DebugDialog(
     }
     val report = rememberDebugReport(context, versionName, modelPath, runtime, aiState, diagnostics, events, errors, locale)
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
-        "Нативный backend загружен: ${runtime.backend}. Это подтверждает загрузку модели/контекста, но не генерацию токенов; проверьте событие generate:jni-complete после тестового запроса."
+        "Нативный backend загружен: ${runtime.backend}. Это подтверждает загрузку модели/контекста, но не генерацию токенов."
     } else {
         "Нативная модель не запущена: приложение работает на rule-based fallback."
     }
     val copyText = buildString {
         appendLine("Nova v$versionName — Debug / диагностика")
         appendLine(runtimeDescription)
-        appendLine("Активный слой: ${latestEvent?.layer ?: "RUNTIME"}")
+        appendLine("Статус генерации: $generationStatus")
+        appendLine("Слой последнего события: ${latestEvent?.layer ?: "RUNTIME"}")
         appendLine()
         append(report)
     }
@@ -86,9 +110,14 @@ fun DebugDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "● LIVE · активный слой: ${latestEvent?.layer ?: "RUNTIME"}",
+                    "● LIVE · слой последнего события: ${latestEvent?.layer ?: "RUNTIME"}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    generationStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     latestEvent?.let { "${it.stage}: ${it.detail}" }
@@ -102,7 +131,7 @@ fun DebugDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Ошибки и fallback (последние 100): ${errors.size}",
+                    "Накопленная история ошибок/fallback (может включать прошлые версии; последние 100): ${errors.size}",
                     style = MaterialTheme.typography.titleSmall,
                     color = if (errors.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 )
@@ -189,6 +218,12 @@ private fun rememberDebugReport(
         runtime.model?.let { model ->
             appendLine("model profile: ${model.id}, quant=${model.quantName}")
             appendLine("context: ${runtime.inference?.contextTokens ?: "n/a"} tokens")
+            runtime.inference?.let { inference ->
+                appendLine("inference: threads=${inference.threads}, batch=${inference.batchSize}, maxTokens=${inference.maxTokens}, thermalStatus=${inference.thermalStatus}, thermalHeadroom=${inference.thermalHeadroom ?: "unavailable"}")
+            }
+            if (runtime.backend.equals("Llamatik", ignoreCase = true)) {
+                appendLine("MTP active: ${runtime.mtpEnabled}")
+            }
             runtime.memory?.let { memory ->
                 appendLine("memory decision: allow=${memory.allow}, available=${memory.availableMb} MB, required=${memory.requiredMb} MB")
                 appendLine("memory reason: ${memory.reason}")
@@ -206,7 +241,7 @@ private fun rememberDebugReport(
             appendLine("${event.time} [${event.layer}] ${event.stage}: ${event.detail}")
         }
         appendLine()
-        appendLine("persisted errors / fallback history (latest ${errors.size}):")
+        appendLine("persisted errors / fallback history (cumulative; may include prior app versions; latest ${errors.size}):")
         errors.forEach { event ->
             val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale)
                 .format(java.util.Date(event.time))

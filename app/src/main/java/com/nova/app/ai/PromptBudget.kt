@@ -13,7 +13,7 @@ package com.nova.app.ai
 object PromptBudget {
 
     /** Ограничиваем prefill на CPU: сохраняем свежий контекст, но не перегружаем старой историей. */
-    const val PROMPT_TOKEN_BUDGET = 768
+    const val PROMPT_TOKEN_BUDGET = 384
 
     /** Отдельный лимит для контекста, автоматически подмешиваемого по публичной ссылке. */
     const val GITHUB_CONTEXT_TOKEN_BUDGET = 256
@@ -46,23 +46,24 @@ object PromptBudget {
         budget: Int = PROMPT_TOKEN_BUDGET
     ): List<Pair<String, String>> {
         if (budget <= 0 || history.isEmpty()) return emptyList()
-        if (history.sumOf { TokenEstimator.estimate(it.second) } <= budget) return history
+        val compactHistory = collapseConsecutiveDuplicateUserMessages(history)
+        if (compactHistory.sumOf { TokenEstimator.estimate(it.second) } <= budget) return compactHistory
 
-        val priorityIndex = history.indexOfLast { it.first == "user" }
-            .takeIf { it >= 0 } ?: history.lastIndex
-        val priorityMessage = history[priorityIndex]
+        val priorityIndex = compactHistory.indexOfLast { it.first == "user" }
+            .takeIf { it >= 0 } ?: compactHistory.lastIndex
+        val priorityMessage = compactHistory[priorityIndex]
         val priorityText = fit(priorityMessage.second, budget)
         val kept = mutableListOf(priorityIndex to (priorityMessage.first to priorityText))
         var total = TokenEstimator.estimate(priorityText)
         val candidates = buildList {
-            for (index in history.lastIndex downTo (priorityIndex + 1)) add(index)
+            for (index in compactHistory.lastIndex downTo (priorityIndex + 1)) add(index)
             for (index in (priorityIndex - 1) downTo 0) add(index)
         }
 
         // Сначала берём новые реплики после последнего вопроса (например, при повторной
         // генерации), затем предыдущий контекст. Пустые сообщения ничего не добавляют.
         for (index in candidates) {
-            val message = history[index]
+            val message = compactHistory[index]
             if (message.second.isBlank()) continue
             val cost = TokenEstimator.estimate(message.second)
             if (total + cost > budget) continue
@@ -70,6 +71,24 @@ object PromptBudget {
             total += cost
         }
         return kept.sortedBy { it.first }.map { it.second }
+    }
+
+    private fun collapseConsecutiveDuplicateUserMessages(
+        history: List<Pair<String, String>>
+    ): List<Pair<String, String>> {
+        val compact = ArrayList<Pair<String, String>>(history.size)
+        for (message in history) {
+            val previous = compact.lastOrNull()
+            if (message.first == "user" && previous?.first == "user" &&
+                message.second.trim() == previous.second.trim()
+            ) {
+                // Keep the newest instance so the current question retains priority.
+                compact[compact.lastIndex] = message
+            } else {
+                compact += message
+            }
+        }
+        return compact
     }
 
     private fun longestPrefixWithin(text: String, budget: Int): String {

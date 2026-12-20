@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.18 — 2026-12-20
+
+### Local inference performance and diagnostics
+
+- Reduce the default local prompt budget to 384 estimated tokens and collapse consecutive duplicate user messages in the inference prompt while preserving the saved chat history and latest question.
+- Apply the same thermal-selected thread, batch, output-token and context settings to Llamatik that Nova reports in its runtime snapshot.
+- Record backend-specific generation start, first-chunk, completion, empty, cancellation and failure events; include effective inference settings, thermal state and MTP status in diagnostics.
+- Clarify generation status and distinguish the latest event from the active runtime; label persisted failures as cumulative history.
+- Add regression tests for duplicate prompt compaction and repeated questions separated by an assistant response.
+
 ## v0.8.17 — 2026-12-20
 
 ### Stability and updater reliability

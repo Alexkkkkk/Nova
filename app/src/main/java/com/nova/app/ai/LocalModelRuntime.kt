@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,7 +36,8 @@ data class RuntimeSnapshot(
     /** Нативный рантайм реально поднялся (Llamatik или LiteRT-LM). */
     val native: Boolean = false,
     /** "LiteRT-LM (GPU)" / "LiteRT-LM (CPU)" / "Llamatik" / null. */
-    val backend: String? = null
+    val backend: String? = null,
+    val mtpEnabled: Boolean = false
 )
 
 /**
@@ -107,7 +109,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 file.absolutePath,
                 spec.toLocalSpec(),
                 useGpu = false,
-                contextTokensOverride = safeContext
+                contextTokensOverride = safeContext,
+                threadsOverride = thermal.threads,
+                maxTokensOverride = thermal.maxTokens,
+                batchSizeOverride = thermal.batchSize
             ) }.getOrElse {
                 RuntimeDiagnostics.mark(context, "initialize:llamatik-exception", it.message ?: it.javaClass.simpleName, file.absolutePath, safeContext)
                 false
@@ -149,10 +154,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 memory = memory,
                 inference = thermal.copy(contextTokens = safeContext),
                 native = true,
-                backend = engine.backendName
+                backend = engine.backendName,
+                mtpEnabled = engine.mtpEnabled
             )
             _state.value = LocalAiState.Ready(spec)
-            RuntimeDiagnostics.mark(context, "ready:${engine.backendName ?: "native"}", "native runtime ready", file.absolutePath, safeContext)
+            RuntimeDiagnostics.mark(
+                context,
+                "ready:${engine.backendName ?: "native"}",
+                "native runtime ready; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}",
+                file.absolutePath,
+                safeContext
+            )
         } catch (t: Throwable) {
             RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, current?.fileName ?: spec.fileName)
             _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
@@ -208,8 +220,74 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .flowOn(Dispatchers.Default)
         }
-        return if (!engine.isReady) flow { error("Локальная модель не инициализирована") }
-        else engine.streamChat(messages).flowOn(Dispatchers.Default)
+        if (!engine.isReady) return flow { error("Локальная модель не инициализирована") }
+
+        val backendName = engine.backendName ?: "native"
+        val inference = _snapshot.value.inference
+        val inferenceInfo = inference?.let {
+            "threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}"
+        } ?: "inference settings unavailable"
+        val backendKey = when {
+            backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
+            backendName.startsWith("LiteRT", ignoreCase = true) -> "litert"
+            else -> "native"
+        }
+        var startedAt = 0L
+        var emittedChars = 0
+        var firstChunkAt: Long? = null
+        return engine.streamChat(messages)
+            .onStart {
+                startedAt = System.currentTimeMillis()
+                emittedChars = 0
+                firstChunkAt = null
+                RuntimeDiagnostics.mark(
+                    context,
+                    "generate:$backendKey-start",
+                    "starting token generation; backend=$backendName; $inferenceInfo",
+                    current?.fileName ?: ""
+                )
+            }
+            .onEach { chunk ->
+                emittedChars += chunk.length
+                if (firstChunkAt == null && chunk.isNotEmpty()) {
+                    firstChunkAt = System.currentTimeMillis()
+                    RuntimeDiagnostics.mark(
+                        context,
+                        "generate:$backendKey-first-chunk",
+                        "first output chunk after ${firstChunkAt!! - startedAt}ms; backend=$backendName",
+                        current?.fileName ?: ""
+                    )
+                }
+            }
+            .onCompletion { cause ->
+                when {
+                    cause == null && emittedChars > 0 -> RuntimeDiagnostics.mark(
+                        context,
+                        "generate:$backendKey-complete",
+                        "stream completed; backend=$backendName; chars=$emittedChars; firstChunkMs=${firstChunkAt?.minus(startedAt) ?: -1}; elapsedMs=${System.currentTimeMillis() - startedAt}",
+                        current?.fileName ?: ""
+                    )
+                    cause == null -> RuntimeDiagnostics.mark(
+                        context,
+                        "generate:$backendKey-empty",
+                        "stream completed without output; backend=$backendName",
+                        current?.fileName ?: ""
+                    )
+                    cause is kotlinx.coroutines.CancellationException -> RuntimeDiagnostics.mark(
+                        context,
+                        "generate:$backendKey-cancelled",
+                        "generation cancelled; backend=$backendName; chars=$emittedChars",
+                        current?.fileName ?: ""
+                    )
+                    else -> RuntimeDiagnostics.mark(
+                        context,
+                        "generate:$backendKey-failed",
+                        "${cause.javaClass.simpleName}: ${cause.message ?: "generation failed"}; backend=$backendName; chars=$emittedChars",
+                        current?.fileName ?: ""
+                    )
+                }
+            }
+            .flowOn(Dispatchers.Default)
     }
 
     fun generateSync(messages: List<Pair<String, String>>): String {
