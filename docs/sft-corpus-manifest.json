@@ -1,6 +1,6 @@
 {
   "generator": "scripts/build_sft_corpus.py",
-  "corpus": "corpus/nova-docs.jsonl",
+  "corpus": "/tmp/nova-docs.jsonl",
   "license": "MIT (repository LICENSE) — generated only from Nova's own documentation",
   "rights": "Original Nova documentation written for this repository; no third-party or personal data",
   "format": "JSONL, one dialogue per line, field 'messages'",
@@ -93,8 +93,8 @@
     },
     {
       "source": "docs/mobile-inference.md",
-      "sha256": "fa8034c6102d694bb88b889c8dba4b29c11efc01be1ebcafcf1c460e28731c07",
-      "chars": 5692
+      "sha256": "bb236a61c7accf81d3da3436cf10eedfcf9b972095c255047e53adb7e76d6973",
+      "chars": 5950
     },
     {
       "source": "docs/next-gen-memory-solutions.md",
@@ -113,8 +113,8 @@
     },
     {
       "source": "docs/roadmap.md",
-      "sha256": "b1ea009772ab05fa83f535fbd45831da43987ca194bbf72d897e59bd766bc41a",
-      "chars": 2906
+      "sha256": "ccea3c9d05cfc2bfec90e1048e6098a0b0d47ebe6d724ed55680f268a3d1ce98",
+      "chars": 3074
     },
     {
       "source": "docs/seedlm.md",
