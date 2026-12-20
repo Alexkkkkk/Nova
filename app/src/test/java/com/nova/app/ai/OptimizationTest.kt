@@ -44,4 +44,20 @@ class OptimizationTest {
     @Test fun baselineUsesConsistentBatchValues() {
         assertEquals(InferenceProfile.SAFE_BASELINE.batch, InferenceProfile.SAFE_BASELINE.microBatch)
     }
+
+    @Test fun memoryChoicePrefersLowerPssWithinLatencyBudget() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_200_000)
+        val selected = OptimizationAdvisor.chooseForMemory(base, listOf(
+            result(InferenceProfile(context = 1024), 25_000, 42_000).copy(pssKb = 1_100_000),
+            result(InferenceProfile(context = 512), 35_000, 48_000).copy(pssKb = 1_000_000),
+            result(InferenceProfile(context = 512), 40_000, 50_000, lowMemory = true).copy(pssKb = 900_000)
+        ))
+        assertEquals(1_000_000L, selected?.pssKb)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun cacheQuantizationRequiresFlashAttention() {
+        InferenceProfile(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = false)
+    }
 }

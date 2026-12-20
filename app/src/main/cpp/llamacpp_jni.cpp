@@ -43,6 +43,7 @@ struct Session {
     int batch_size = 128;
     int micro_batch_size = 128;
     bool flash_attention = true;
+    bool use_mmap = true;
     std::mutex mu;
     std::atomic<bool> cancel_generation{false};
 
@@ -229,6 +230,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;  // CPU-only: предсказуемо для мобильных устройств
+    model_params.load_mode = session->use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
 
     session->model = llama_model_load_from_file(session->model_path.c_str(), model_params);
     if (session->model == nullptr) {
@@ -246,6 +248,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     ctx_params.n_threads_batch = session->threads;
     ctx_params.flash_attn_type = session->flash_attention
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
+    ctx_params.type_k = GGML_TYPE_Q8_0;
+    ctx_params.type_v = GGML_TYPE_Q8_0;
 
     session->ctx = llama_init_from_model(session->model, ctx_params);
     if (session->ctx == nullptr) {
@@ -319,6 +323,56 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeVulkanAvailable(JNIEnv* /* env */, job
     return llama_supports_gpu_offload() ? JNI_TRUE : JNI_FALSE;
 #else
     return JNI_FALSE;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
+    JNIEnv* env, jobject /* thiz */, jlong handle,
+    jstring cache_type_k, jstring cache_type_v,
+    jboolean flash_attention, jboolean use_mmap) {
+    auto session = session_from_handle(handle);
+    if (session == nullptr) {
+        throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
+        return -1;
+    }
+    // mmap is a model-load parameter. It cannot be changed after weights are loaded.
+    if (use_mmap != JNI_TRUE) {
+        throw_illegal_state(env, "LlamaCppEngine: useMmap=false требует reload модели");
+        return -2;
+    }
+#if defined(NOVA_WITH_LLAMACPP)
+    const std::string type_k = jstring_to_utf8(env, cache_type_k);
+    const std::string type_v = jstring_to_utf8(env, cache_type_v);
+    auto cache_type = [](const std::string& value) {
+        if (value == "q8_0") return GGML_TYPE_Q8_0;
+        if (value == "q4_0") return GGML_TYPE_Q4_0;
+        return GGML_TYPE_F16;
+    };
+    std::lock_guard<std::mutex> guard(session->mu);
+    llama_context_params params = llama_context_default_params();
+    params.n_ctx = static_cast<uint32_t>(session->context_tokens);
+    params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
+    params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
+    params.n_threads = session->threads;
+    params.n_threads_batch = session->threads;
+    params.type_k = cache_type(type_k);
+    params.type_v = cache_type(type_v);
+    params.flash_attn_type = flash_attention == JNI_TRUE
+        ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
+    llama_context* replacement = llama_init_from_model(session->model, params);
+    if (replacement == nullptr) {
+        throw_illegal_state(env, "LlamaCppEngine: не удалось применить KV-cache profile");
+        return -1;
+    }
+    if (session->ctx != nullptr) llama_free(session->ctx);
+    session->ctx = replacement;
+    session->flash_attention = flash_attention == JNI_TRUE;
+    return 0;
+#else
+    (void) cache_type_k; (void) cache_type_v; (void) flash_attention;
+    throw_illegal_state(env, "LlamaCppEngine: stub-сборка без llama.cpp");
+    return -1;
 #endif
 }
 

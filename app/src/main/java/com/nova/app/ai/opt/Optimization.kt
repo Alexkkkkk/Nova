@@ -11,9 +11,19 @@ data class InferenceProfile(
     val microBatch: Int = 128,
     val context: Int = 1024,
     val gpuLayers: Int = 0,
-    val flashAttention: Boolean = true
+    val flashAttention: Boolean = true,
+    val cacheTypeK: String = "q8_0",
+    val cacheTypeV: String = "q8_0",
+    val useMmap: Boolean = true
 ) {
-    init { SafetyGuard.requireValid(this) }
+    init { SafetyGuard.requireSafe(this) }
+
+    fun toJson(): String = JSONObject().apply {
+        put("threads", threads); put("batch", batch); put("microBatch", microBatch)
+        put("context", context); put("gpuLayers", gpuLayers)
+        put("flashAttention", flashAttention); put("cacheTypeK", cacheTypeK)
+        put("cacheTypeV", cacheTypeV); put("useMmap", useMmap)
+    }.toString()
 
     companion object {
         val SAFE_BASELINE = InferenceProfile()
@@ -29,6 +39,23 @@ object SafetyGuard {
         require(p.microBatch in 1..p.batch) { "microBatch must be <= batch" }
         require(p.gpuLayers >= -1) { "gpuLayers must be >= -1" }
     }
+
+    fun requireSafe(p: InferenceProfile, thermalStatus: Int = 0, lowMemory: Boolean = false) {
+        requireValid(p)
+        require(p.context in 256..2048) { "context out of range" }
+        require(p.batch in 32..512) { "batch out of range" }
+        require(p.microBatch in 32..512) { "microBatch out of range" }
+        require(p.threads in 2..6) { "threads out of range" }
+        require(p.cacheTypeK in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeK" }
+        require(p.cacheTypeV in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeV" }
+        if (p.cacheTypeV != "f16") {
+            require(p.flashAttention) { "cacheTypeV=${p.cacheTypeV} requires flashAttention=true" }
+        }
+        require(thermalStatus < 2) { "thermal too high" }
+        require(!lowMemory) { "low memory" }
+    }
+
+    private val SUPPORTED_CACHE_TYPES = setOf("f16", "q8_0", "q4_0")
 }
 
 data class BenchmarkResult(
@@ -37,7 +64,8 @@ data class BenchmarkResult(
     val elapsedMs: Long,
     val outputTokens: Int,
     val lowMemory: Boolean = false,
-    val fallbackReason: String? = null
+    val fallbackReason: String? = null,
+    val pssKb: Long = 0
 ) {
     val tokensPerSecond: Double
         get() = if (elapsedMs <= 0) 0.0 else outputTokens * 1000.0 / elapsedMs
@@ -45,6 +73,13 @@ data class BenchmarkResult(
 
 /** Deterministic policy: reject unsafe runs, then prefer latency without a large regression. */
 object OptimizationAdvisor {
+    fun candidatesForMemory(current: InferenceProfile): List<InferenceProfile> = listOf(
+        current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true),
+        current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true, context = 1024),
+        current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true, context = 512),
+        current.copy(useMmap = true)
+    ).distinct()
+
     fun choose(base: BenchmarkResult, candidates: List<BenchmarkResult>): BenchmarkResult? {
         val acceptable = candidates.filter { result ->
             !result.lowMemory && result.fallbackReason == null &&
@@ -57,6 +92,12 @@ object OptimizationAdvisor {
             it.firstChunkMs < base.firstChunkMs || it.elapsedMs < base.elapsedMs
         }
     }
+
+    fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? =
+        results.filter { it.pssKb in 1..baseline.pssKb }
+            .filter { it.firstChunkMs <= baseline.firstChunkMs * 1.5 }
+            .filter { !it.lowMemory && it.fallbackReason == null }
+            .minByOrNull { it.pssKb }
 }
 
 class ProfileStore(context: Context) {
@@ -71,18 +112,16 @@ class ProfileStore(context: Context) {
                     threads = json.getInt("threads"), batch = json.getInt("batch"),
                     microBatch = json.getInt("microBatch"), context = json.getInt("context"),
                     gpuLayers = json.optInt("gpuLayers", 0),
-                    flashAttention = json.optBoolean("flashAttention", true)
+                    flashAttention = json.optBoolean("flashAttention", true),
+                    cacheTypeK = json.optString("cacheTypeK", "q8_0"),
+                    cacheTypeV = json.optString("cacheTypeV", "q8_0"),
+                    useMmap = json.optBoolean("useMmap", true)
                 )
             }.getOrNull()
         }
 
     fun save(modelHash: String, profile: InferenceProfile) {
-        val json = JSONObject().apply {
-            put("threads", profile.threads); put("batch", profile.batch)
-            put("microBatch", profile.microBatch); put("context", profile.context)
-            put("gpuLayers", profile.gpuLayers); put("flashAttention", profile.flashAttention)
-        }
-        prefs.edit().putString(key(modelHash), json.toString()).apply()
+        prefs.edit().putString(key(modelHash), profile.toJson()).apply()
     }
 
     private fun key(modelHash: String) = "profile_${modelHash.trim().lowercase()}"
@@ -114,11 +153,21 @@ class OptimizationAuditLogger(private val filesDir: File) {
     private fun resultJson(result: BenchmarkResult) = JSONObject().apply {
         put("profile", profileJson(result.profile)); put("firstChunkMs", result.firstChunkMs)
         put("elapsedMs", result.elapsedMs); put("outputTokens", result.outputTokens)
-        put("lowMemory", result.lowMemory); result.fallbackReason?.let { put("fallbackReason", it) }
+        put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
+        result.fallbackReason?.let { put("fallbackReason", it) }
     }
 
     private fun profileJson(p: InferenceProfile) = JSONObject().apply {
         put("threads", p.threads); put("batch", p.batch); put("microBatch", p.microBatch)
         put("context", p.context); put("gpuLayers", p.gpuLayers); put("flashAttention", p.flashAttention)
+        put("cacheTypeK", p.cacheTypeK); put("cacheTypeV", p.cacheTypeV); put("useMmap", p.useMmap)
+    }
+}
+
+object MemoryMetrics {
+    fun currentPssKb(context: Context): Long {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        return manager.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))
+            .firstOrNull()?.totalPss?.toLong() ?: 0L
     }
 }

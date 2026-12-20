@@ -233,6 +233,19 @@ class LlamaCppEngine(
     val isVulkanAvailable: Boolean
         get() = runCatching { libraryLoadError == null && nativeVulkanAvailable() }.getOrDefault(false)
 
+    /** Recreates the context with the requested KV-cache types. mmap is load-time only. */
+    fun applyMemoryProfile(profile: InferenceProfile): Boolean = synchronized(lock) {
+        SafetyGuard.requireSafe(profile)
+        if (libraryLoadError != null || handle == 0L) return false
+        runCatching {
+            nativeApplyKvCache(
+                handle, profile.cacheTypeK, profile.cacheTypeV,
+                profile.flashAttention, profile.useMmap
+            ) == 0
+        }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
+            .getOrDefault(false)
+    }
+
     /** Eagerly creates the native session so UI never reports a false Ready state. */
     fun probe(): Boolean = synchronized(lock) {
         if (!nativeAvailable) return false
@@ -289,6 +302,11 @@ class LlamaCppEngine(
     ): Int
 
     private external fun nativeVulkanAvailable(): Boolean
+
+    private external fun nativeApplyKvCache(
+        handle: Long, cacheTypeK: String, cacheTypeV: String,
+        flashAttention: Boolean, useMmap: Boolean
+    ): Int
 
     private class TokenCallback(private val onToken: (String) -> Unit) {
         @Suppress("unused")

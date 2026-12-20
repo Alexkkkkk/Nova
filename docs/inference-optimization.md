@@ -13,12 +13,23 @@ Profiles can be stored per model hash with `ProfileStore`. A reproducible decisi
 can be appended as one JSON object per line to `filesDir/opt-decisions.jsonl` with
 `OptimizationAuditLogger`.
 
+Profiles also carry `cacheTypeK`, `cacheTypeV`, and `useMmap`. The safe default is
+q8_0 for both KV-cache tensors with Flash Attention enabled. Non-f16 V-cache
+profiles are rejected unless Flash Attention is enabled. `MemoryMetrics` records
+the process PSS in KB, and `chooseForMemory()` prefers the lowest-PSS candidate
+that is no slower than 1.5x the baseline first-chunk latency.
+
 The JNI fallback now sets `n_ubatch` and Flash Attention explicitly and exposes
 `LlamaCppEngine.applyProfile()`. Applying a profile recreates the context while
 keeping the mapped model weights. GPU layers are intentionally rejected by this
 method until the model-load path is rebuilt with a Vulkan backend; this prevents a
 CPU build from falsely reporting GPU acceleration. `isVulkanAvailable` reports
 whether the loaded native library was compiled with `GGML_VULKAN`.
+
+`LlamaCppEngine.applyMemoryProfile()` recreates the context with the requested
+KV-cache types. In the pinned llama.cpp revision, mmap is a model-load setting
+(`LLAMA_LOAD_MODE_MMAP`), so changing `useMmap` requires reloading the model
+rather than pretending it can be changed on a live context.
 
 Vulkan is an explicit opt-in build:
 
