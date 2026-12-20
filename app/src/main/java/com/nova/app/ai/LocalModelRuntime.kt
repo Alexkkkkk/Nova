@@ -5,6 +5,7 @@ import com.nova.app.RuntimeDiagnostics
 import com.nova.app.ai.local.EngineType
 import com.nova.app.ai.local.UnifiedEngine
 import com.nova.app.ai.opt.InferenceProfile
+import com.nova.app.ai.opt.MemoryMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,9 @@ data class RuntimeSnapshot(
     val native: Boolean = false,
     /** "LiteRT-LM (GPU)" / "LiteRT-LM (CPU)" / "Llamatik" / null. */
     val backend: String? = null,
-    val mtpEnabled: Boolean = false
+    val mtpEnabled: Boolean = false,
+    val optimizationProfile: String = "SAFE_BASELINE",
+    val pssKb: Long = 0
 )
 
 /**
@@ -148,7 +151,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         memory = memory,
                         inference = thermal.copy(contextTokens = safeContext),
                         native = true,
-                        backend = "llama.cpp (JNI)"
+                        backend = "llama.cpp (JNI)",
+                        optimizationProfile = if (profile == null) "SAFE_BASELINE" else "MEMORY_SAVER",
+                        pssKb = MemoryMetrics.currentPssKb(context)
                     )
                     _state.value = LocalAiState.Ready(spec)
                     RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}", file.absolutePath, safeContext)
@@ -166,7 +171,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 inference = thermal.copy(contextTokens = safeContext),
                 native = true,
                 backend = engine.backendName,
-                mtpEnabled = engine.mtpEnabled
+                mtpEnabled = engine.mtpEnabled,
+                optimizationProfile = if (profile == null) "SAFE_BASELINE" else "MEMORY_SAVER",
+                pssKb = MemoryMetrics.currentPssKb(context)
             )
             _state.value = LocalAiState.Ready(spec)
             RuntimeDiagnostics.mark(

@@ -966,7 +966,7 @@ fun SettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Профиль: ${if (runtimeSnapshot.inference?.contextTokens == 512) "MEMORY_SAVER" else "SAFE_BASELINE"} · " +
+                    "Профиль: ${runtimeSnapshot.optimizationProfile} · " +
                         "backend: ${runtimeSnapshot.backend ?: "не запущен"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -974,7 +974,8 @@ fun SettingsDialog(
                 Text(
                     "Потоки: ${runtimeSnapshot.inference?.threads ?: "—"} · " +
                         "batch: ${runtimeSnapshot.inference?.batchSize ?: "—"} · " +
-                        "context: ${runtimeSnapshot.inference?.contextTokens ?: "—"}",
+                        "context: ${runtimeSnapshot.inference?.contextTokens ?: "—"} · " +
+                        "PSS: ${runtimeSnapshot.pssKb.takeIf { it > 0 }?.let { "$it KB" } ?: "—"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
