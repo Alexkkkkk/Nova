@@ -1,0 +1,47 @@
+package com.nova.app.ai
+
+import com.nova.app.ai.opt.BenchmarkResult
+import com.nova.app.ai.opt.InferenceProfile
+import com.nova.app.ai.opt.OptimizationAdvisor
+import com.nova.app.ai.opt.SafetyGuard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class OptimizationTest {
+    private fun result(
+        profile: InferenceProfile,
+        first: Long,
+        elapsed: Long,
+        lowMemory: Boolean = false,
+        fallback: String? = null
+    ) = BenchmarkResult(profile, first, elapsed, 32, lowMemory, fallback)
+
+    @Test fun choosesFastestWithinElapsedBudget() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 35_000, 45_000)
+        val best = OptimizationAdvisor.choose(base, listOf(
+            result(InferenceProfile(batch = 64, microBatch = 64), 12_000, 46_000),
+            result(InferenceProfile(context = 512, batch = 64, microBatch = 64), 15_000, 44_000),
+            result(InferenceProfile(threads = 6), 10_000, 60_000)
+        ))
+        assertEquals(12_000L, best?.firstChunkMs)
+    }
+
+    @Test fun rejectsFallbackAndLowMemory() {
+        val base = result(InferenceProfile.SAFE_BASELINE, 35_000, 45_000)
+        val chosen = OptimizationAdvisor.choose(base, listOf(
+            result(InferenceProfile(gpuLayers = -1), 5_000, 40_000, fallback = "vulkan_missing"),
+            result(InferenceProfile(gpuLayers = -1), 4_000, 40_000, lowMemory = true)
+        ))
+        assertNull(chosen)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMicroBatchLargerThanBatch() {
+        SafetyGuard.requireValid(InferenceProfile(batch = 64, microBatch = 128))
+    }
+
+    @Test fun baselineUsesConsistentBatchValues() {
+        assertEquals(InferenceProfile.SAFE_BASELINE.batch, InferenceProfile.SAFE_BASELINE.microBatch)
+    }
+}

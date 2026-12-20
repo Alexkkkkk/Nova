@@ -41,6 +41,8 @@ struct Session {
     int threads = 1;
     int context_tokens = 2048;
     int batch_size = 128;
+    int micro_batch_size = 128;
+    bool flash_attention = true;
     std::mutex mu;
     std::atomic<bool> cancel_generation{false};
 
@@ -239,8 +241,11 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = static_cast<uint32_t>(session->context_tokens);
     ctx_params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
+    ctx_params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     ctx_params.n_threads = session->threads;
     ctx_params.n_threads_batch = session->threads;
+    ctx_params.flash_attn_type = session->flash_attention
+        ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
 
     session->ctx = llama_init_from_model(session->model, ctx_params);
     if (session->ctx == nullptr) {
@@ -257,6 +262,63 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
         "LlamaCppEngine: сборка без llama.cpp (NOVA_WITH_LLAMACPP не определён). "
         "Добавьте сабмодуль llama.cpp и пересоберите с -Pnova.enableNative=true");
     return 0;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
+    JNIEnv* env, jobject /* thiz */, jlong handle,
+    jint threads, jint batch, jint micro_batch, jint context,
+    jint gpu_layers, jboolean flash_attention) {
+    auto session = session_from_handle(handle);
+    if (session == nullptr) {
+        throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
+        return -1;
+    }
+    if (threads < 1 || batch < 1 || micro_batch < 1 || micro_batch > batch || context < 128) {
+        throw_illegal_state(env, "LlamaCppEngine: некорректный inference profile");
+        return -1;
+    }
+    if (gpu_layers != 0) {
+        throw_illegal_state(env, "LlamaCppEngine: GPU layers требуют reload модели с Vulkan backend");
+        return -1;
+    }
+#if defined(NOVA_WITH_LLAMACPP)
+    std::lock_guard<std::mutex> guard(session->mu);
+    llama_context_params params = llama_context_default_params();
+    params.n_ctx = static_cast<uint32_t>(context);
+    params.n_batch = static_cast<uint32_t>(std::min(batch, context));
+    params.n_ubatch = static_cast<uint32_t>(std::min(micro_batch, batch));
+    params.n_threads = threads;
+    params.n_threads_batch = threads;
+    params.flash_attn_type = flash_attention ? LLAMA_FLASH_ATTN_TYPE_ENABLED
+                                             : LLAMA_FLASH_ATTN_TYPE_AUTO;
+    llama_context* replacement = llama_init_from_model(session->model, params);
+    if (replacement == nullptr) {
+        throw_illegal_state(env, "LlamaCppEngine: не удалось применить inference profile");
+        return -1;
+    }
+    if (session->ctx != nullptr) llama_free(session->ctx);
+    session->ctx = replacement;
+    session->threads = threads;
+    session->batch_size = batch;
+    session->micro_batch_size = micro_batch;
+    session->context_tokens = context;
+    session->flash_attention = flash_attention == JNI_TRUE;
+    return 0;
+#else
+    (void) threads; (void) batch; (void) micro_batch; (void) context; (void) flash_attention;
+    throw_illegal_state(env, "LlamaCppEngine: stub-сборка без llama.cpp");
+    return -1;
+#endif
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nova_app_ai_LlamaCppEngine_nativeVulkanAvailable(JNIEnv* /* env */, jobject /* thiz */) {
+#if defined(NOVA_WITH_LLAMACPP) && defined(GGML_VULKAN)
+    return llama_supports_gpu_offload() ? JNI_TRUE : JNI_FALSE;
+#else
+    return JNI_FALSE;
 #endif
 }
 

@@ -11,6 +11,7 @@ val ciKeystorePath = System.getenv("KEYSTORE_PATH")
 // Реальный локальный AI-слой собирается по умолчанию. Для служебной stub-сборки
 // без NDK можно явно указать -Pnova.enableNative=false.
 val enableNative = (findProperty("nova.enableNative") as String?)?.toBoolean() ?: true
+val enableVulkan = (findProperty("nova.enableVulkan") as String?)?.toBoolean() ?: false
 
 // Built-in Kotlin (AGP 9): android.kotlinOptions{} заменён на kotlin.compilerOptions{}.
 kotlin {
@@ -46,6 +47,7 @@ android {
             externalNativeBuild {
                 cmake {
                     arguments += "-DANDROID_STL=c++_shared"
+                    arguments += "-DNOVA_ENABLE_VULKAN=$enableVulkan"
                     cppFlags += "-std=c++17"
                 }
             }

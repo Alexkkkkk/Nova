@@ -1,6 +1,8 @@
 package com.nova.app.ai
 
 import android.util.Log
+import com.nova.app.ai.opt.InferenceProfile
+import com.nova.app.ai.opt.SafetyGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -215,6 +217,22 @@ class LlamaCppEngine(
         "недоступно: ${t.message ?: t.javaClass.simpleName}"
     }
 
+    /** Recreates only the context; model weights remain loaded. */
+    fun applyProfile(profile: InferenceProfile): Boolean = synchronized(lock) {
+        SafetyGuard.requireValid(profile)
+        if (libraryLoadError != null || handle == 0L) return false
+        runCatching {
+            nativeApplyProfile(
+                handle, profile.threads, profile.batch, profile.microBatch,
+                profile.context, profile.gpuLayers, profile.flashAttention
+            ) == 0
+        }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
+            .getOrDefault(false)
+    }
+
+    val isVulkanAvailable: Boolean
+        get() = runCatching { libraryLoadError == null && nativeVulkanAvailable() }.getOrDefault(false)
+
     /** Eagerly creates the native session so UI never reports a false Ready state. */
     fun probe(): Boolean = synchronized(lock) {
         if (!nativeAvailable) return false
@@ -264,6 +282,13 @@ class LlamaCppEngine(
     private external fun nativeFree(handle: Long)
 
     private external fun nativeBuildInfoNative(): String
+
+    private external fun nativeApplyProfile(
+        handle: Long, threads: Int, batch: Int, microBatch: Int,
+        context: Int, gpuLayers: Int, flashAttention: Boolean
+    ): Int
+
+    private external fun nativeVulkanAvailable(): Boolean
 
     private class TokenCallback(private val onToken: (String) -> Unit) {
         @Suppress("unused")

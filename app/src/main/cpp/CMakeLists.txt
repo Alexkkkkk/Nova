@@ -32,6 +32,17 @@ set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(LLAMA_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 
+# Vulkan is deliberately opt-in. llama.cpp's Vulkan backend requires the Vulkan
+# SDK (glslc and SPIR-V headers) at build time; the Android NDK alone does not
+# provide those host shader tools. Enable with -DNOVA_ENABLE_VULKAN=ON only in
+# an environment that supplies a compatible Vulkan SDK/toolchain.
+option(NOVA_ENABLE_VULKAN "Enable Vulkan GPU offload" OFF)
+if(NOVA_ENABLE_VULKAN)
+    set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    set(GGML_VULKAN_CHECK_RESULTS OFF CACHE BOOL "" FORCE)
+    set(GGML_VULKAN_RUN_TESTS OFF CACHE BOOL "" FORCE)
+endif()
+
 # Llamatik 2.6.0 bundles its own libllama.so/libggml*.so. Building a second
 # shared set under the same SONAMEs makes Android resolve the wrong ABI/API.
 # Keep Nova's llama.cpp implementation inside libnova_llamacpp.so instead.
