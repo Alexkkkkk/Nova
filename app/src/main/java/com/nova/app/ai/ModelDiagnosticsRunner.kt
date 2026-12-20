@@ -91,7 +91,10 @@ class ModelDiagnosticsRunner(
         return try {
             stage("загрузка файла / проверка размера")
             loadStarted = System.currentTimeMillis()
-            val loaded = withTimeout(15 * 60 * 1000L) { runtime.initialize(spec) }
+            val loaded = withTimeout(15 * 60 * 1000L) {
+                runtime.initialize(spec)
+                runtime.isReady()
+            }
             loadMs = System.currentTimeMillis() - loadStarted
             if (!loaded) {
                 return failure(spec, "load", runtimeFailure(spec), started, loadMs)
