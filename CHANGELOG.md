@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.20 — 2026-12-20
+
+### Memory-aware local inference
+
+- Added q8_0 KV-cache profiles for K/V tensors with Flash Attention safety checks.
+- Added the `MEMORY_SAVER` profile with context 512 and mmap-backed model loading.
+- Added process PSS measurements and memory-first A/B profile selection.
+- Added native profile application, mmap reload handling, Vulkan capability reporting,
+  and explicit Flash Attention support reporting.
+- Added per-model profile persistence, JSONL optimization audits, and regression tests.
+
 ## v0.8.19 — 2026-12-20
 
 ### Snapdragon 680 local inference optimization
