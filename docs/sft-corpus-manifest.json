@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 270,
+  "dialogues": 272,
   "sources": [
     {
       "source": "README.md",
@@ -52,6 +52,11 @@
       "chars": 4708
     },
     {
+      "source": "docs/cve-2026-70640.md",
+      "sha256": "19b29870879b0a79bba3434302a80b23797b917b44c96345a61ae5c19dc82f1c",
+      "chars": 1403
+    },
+    {
       "source": "docs/device-testing.md",
       "sha256": "ba5e7e3f70fab055e07f97f14804737cf747bb0111f067041303da92f8cfc9ba",
       "chars": 4248
@@ -73,8 +78,8 @@
     },
     {
       "source": "docs/llamacpp-engine.md",
-      "sha256": "d2761aa128a72abe7d2ea4e909a8cfe893f18d15fb9e6f612889265d7ab1fef0",
-      "chars": 6004
+      "sha256": "9bc13f3c0d97f4ab6c113807f7cc60e4d9cbf216292583d2b6598eefeb901a7d",
+      "chars": 8243
     },
     {
       "source": "docs/local-ai-unified.md",

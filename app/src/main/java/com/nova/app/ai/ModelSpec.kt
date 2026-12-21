@@ -16,7 +16,8 @@ data class ModelSpec(
     val quantName: String = "q4_K_M",
     val kvElementBytes: Int = 2,
     /** Какой рантайм исполняет модель: Llamatik (GGUF) или LiteRT-LM (.litertlm). */
-    val engine: EngineType = EngineType.LLAMATIK
+    val engine: EngineType = EngineType.LLAMATIK,
+    val sha256: String? = null
 ) {
     val kvBytesPerToken: Long
         get() = layers.toLong() * kvHeads * headDim * 2L * kvElementBytes
@@ -37,7 +38,8 @@ data class ModelSpec(
         layers = layers,
         kvHeads = kvHeads,
         headDim = headDim,
-        kvElementBytes = kvElementBytes
+        kvElementBytes = kvElementBytes,
+        sha256 = sha256
     )
 }
 
@@ -61,7 +63,8 @@ object ModelCatalog {
         ModelSpec("qwen25-05b-q4km", "Qwen2.5 0.5B Q4_K_M (для Snapdragon 680)",
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            491_400_032L, 32_768, 1536, 24, 2, 64, "q4_k_m"),
+            491_400_032L, 32_768, 1536, 24, 2, 64, "q4_k_m",
+            sha256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"),
         ModelSpec("qwen25-05b-q40", "Qwen2.5 0.5B Q4_0 (компактная)",
             "qwen2.5-0.5b-instruct-q4_0.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf",

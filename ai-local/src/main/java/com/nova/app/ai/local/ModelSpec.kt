@@ -29,7 +29,9 @@ data class ModelSpec(
     val layers: Int = 24,
     val kvHeads: Int = 2,
     val headDim: Int = 64,
-    val kvElementBytes: Int = 2
+    val kvElementBytes: Int = 2,
+    /** Trusted SHA-256 from the pinned upstream model revision; null means size-only legacy validation. */
+    val sha256: String? = null
 ) {
     val kvBytesPerToken: Long
         get() = layers.toLong() * kvHeads * headDim * 2L * kvElementBytes
