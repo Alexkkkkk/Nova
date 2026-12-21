@@ -24,6 +24,35 @@ class AutoUpdaterTest {
     }
 
     @Test
+    fun diskSpacePreflightRequiresOnlyNewApkAndReserveWhenNoOldApkExists() {
+        assertEquals(
+            1_100_000_000L,
+            AutoUpdater.requiredDownloadSpaceBytes(1_000_000_000L, 0L)
+        )
+    }
+
+    @Test
+    fun diskSpacePreflightAccountsForThePreviousApkUntilReplacementIsVerified() {
+        assertEquals(
+            2_000_000_000L,
+            AutoUpdater.requiredDownloadSpaceBytes(1_000_000_000L, 900_000_000L)
+        )
+    }
+
+    @Test
+    fun diskSpacePreflightSkipsUnknownAssetSizeUntilHttpResponse() {
+        assertNull(AutoUpdater.requiredDownloadSpaceBytes(null, 0L))
+    }
+
+    @Test
+    fun diskSpacePreflightSaturatesInsteadOfOverflowing() {
+        assertEquals(
+            Long.MAX_VALUE,
+            AutoUpdater.requiredDownloadSpaceBytes(Long.MAX_VALUE, 1L)
+        )
+    }
+
+    @Test
     fun downloadProgressHandlesUnknownAndZeroTotalsAndClampsFraction() {
         assertNull(AutoUpdater.DownloadProgress(12, null).fraction)
         assertNull(AutoUpdater.DownloadProgress(0, 0).fraction)
