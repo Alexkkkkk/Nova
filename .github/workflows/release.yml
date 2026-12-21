@@ -41,7 +41,7 @@ jobs:
           import re
           from pathlib import Path
           text = Path("app/build.gradle.kts").read_text()
-          match = re.search(r'versionName\\s*=\\s*"([^"]+)"', text)
+          match = re.search(r'versionName\s*=\s*"([^"]+)"', text)
           if not match:
               raise SystemExit("Could not read versionName from app/build.gradle.kts")
           print(match.group(1))
