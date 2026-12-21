@@ -1,5 +1,6 @@
 package com.nova.app
 
+import com.nova.app.agent.AgentExecutorTest
 import com.nova.app.ai.LlamaPromptTest
 import com.nova.app.ai.LocalAiEngineTest
 import com.nova.app.ai.MemoryGuardTest
@@ -22,6 +23,7 @@ import org.junit.runners.Suite
  */
 @RunWith(Suite::class)
 @Suite.SuiteClasses(
+    AgentExecutorTest::class,
     LlamaPromptTest::class,
     LocalAiEngineTest::class,
     MemoryGuardTest::class,
