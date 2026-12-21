@@ -45,4 +45,11 @@ class AgentExecutorTest {
         val result = runCatching { executor.run("cat ../../private.txt") }
         assertTrue(result.isFailure)
     }
+    @Test
+    fun rejectsPathsHiddenInsideOptions() = runBlocking {
+        val executor = AgentExecutor(temporaryFolder.newFolder("workspace"))
+        val result = runCatching { executor.run("grep --file=/etc/passwd pattern") }
+        assertTrue(result.isFailure)
+    }
+
 }
