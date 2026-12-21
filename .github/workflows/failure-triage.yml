@@ -7,6 +7,13 @@ on:
       - CodeQL Security Analysis
       - Dependency Vulnerability Audit
       - Release
+      - Train (Nova model, live sync)
+      - Screenshot
+      - Stale Issues and PRs
+      - Branch Hygiene
+      - PR auto-merge after CI
+      - Pull Request Labeler
+      - Auto-assign PR author
     types: [completed]
 
 permissions:
