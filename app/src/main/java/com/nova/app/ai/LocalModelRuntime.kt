@@ -77,6 +77,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
+    /**
+     * Serializes a model-file replacement with initialization and inference.
+     * The caller may safely close/unlink a model only while this block holds the
+     * same operation lock used by generation.
+     */
+    suspend fun <T> withModelReplacement(block: suspend () -> T): T =
+        operationMutex.withLock {
+            loadMutex.withLock { close() }
+            block()
+        }
+
     suspend fun initialize(spec: ModelSpec, profile: InferenceProfile? = null) = operationMutex.withLock {
         val operationId = operationIds.incrementAndGet()
         RuntimeDiagnostics.mark(
