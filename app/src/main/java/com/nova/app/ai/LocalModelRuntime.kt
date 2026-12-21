@@ -82,7 +82,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         RuntimeDiagnostics.mark(
             context,
             "initialize:enter",
-            "operation=$operationId; profile=${profile?.name ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
+            "operation=$operationId; profile=${profile?.let { "threads=${it.threads},batch=${it.batch},context=${it.context}" } ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
             spec.fileName
         )
         loadMutex.withLock {
