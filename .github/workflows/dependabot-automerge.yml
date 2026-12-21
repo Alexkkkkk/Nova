@@ -85,8 +85,24 @@ jobs:
           fi
 
           pr_id=$(gh pr view "$PR_URL" --json id --jq .id)
-          gh api graphql \
+          response=$(gh api graphql \
             -f query='mutation($prId: ID!, $headSha: GitObjectID!) { mergePullRequest(input: {pullRequestId: $prId, mergeMethod: SQUASH, expectedHeadOid: $headSha}) { pullRequest { merged } } }' \
             -F prId="$pr_id" \
-            -F headSha="$PR_HEAD_SHA" \
-            --jq 'if .data.mergePullRequest.pullRequest.merged then "merged" else error("GitHub did not merge the pull request") end'
+            -F headSha="$PR_HEAD_SHA" 2>&1) || {
+              # A concurrent base update or a repository rule can legitimately win
+              # this race. The PR remains open for the next synchronize event; do
+              # not report a red check for a non-code merge decision.
+              if grep -Eq 'Base branch was modified|Required status check|Repository rule violations|Pull Request is not mergeable' <<<"$response"; then
+                echo "Auto-merge deferred by GitHub merge policy; leaving PR open."
+                echo "$response"
+                exit 0
+              fi
+              echo "$response"
+              exit 1
+            }
+          if ! jq -e '.data.mergePullRequest.pullRequest.merged == true' <<<"$response" >/dev/null; then
+            echo "GitHub did not merge the PR; leaving it open."
+            echo "$response"
+            exit 0
+          fi
+          echo "merged"
