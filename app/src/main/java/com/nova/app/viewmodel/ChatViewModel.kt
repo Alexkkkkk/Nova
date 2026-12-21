@@ -5,6 +5,7 @@ import com.nova.app.agent.AgentExecutor
 import com.nova.app.RuntimeDiagnostics
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
 import com.nova.app.ai.AiLayerCoordinator
@@ -108,7 +109,8 @@ data class AgentTask(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val dao = NovaDatabase.get(app).chatDao()
+    private val database = NovaDatabase.get(app)
+    private val dao = database.chatDao()
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
@@ -210,19 +212,37 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val bundledSpec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
         val thermal = ThermalScheduler(app).current()
         val manager = ModelManager(app)
-        val compactCandidates = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
+        val compactSpecs = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
             .mapNotNull(ModelCatalog::byId)
-            .filter(manager::isDownloaded)
-        val preferred = if (thermal.deviceProfile == "snapdragon-680") {
+        // SHA-256 verification reads the complete model file (hundreds of MB).
+        // Keep that disk/CPU work off the main thread during startup.
+        val compactCandidates = withContext(Dispatchers.IO) {
+            compactSpecs.filter(manager::isDownloaded)
+        }
+        // Honor the exact compact model the user already selected, even if a Xiaomi
+        // firmware reports an unexpected SoC/board string and profile detection falls
+        // back to "generic". Previously that mismatch skipped native startup entirely.
+        val configuredCompact = compactCandidates.firstOrNull {
+            manager.modelFile(it).absolutePath == settings.localModelPath
+        }
+        val preferred = configuredCompact ?: if (thermal.deviceProfile == "snapdragon-680") {
             compactCandidates.firstOrNull()
         } else null
+        RuntimeDiagnostics.mark(
+            app,
+            "initialize:autostart-select",
+            "deviceProfile=${thermal.deviceProfile}; configuredCompact=${configuredCompact?.id ?: "none"}; selected=${preferred?.id ?: "bundled-or-skip"}; downloadedCompact=${compactCandidates.joinToString { it.id }}"
+        )
         val spec = preferred ?: bundledSpec
         val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
 
         if (preferred == null && settings.localModelPath != bundledPath) return
         runCatching { localRuntime.initialize(spec) }
             .onSuccess {
-                if (preferred != null) settings.localModelPath = modelPath
+                if (preferred != null) {
+                    settings.localModelPath = modelPath
+                    _localModelPath.value = modelPath
+                }
             }
             .onFailure { firstError ->
                 android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${firstError.message}")
@@ -547,7 +567,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 var convId = _currentConversationId.value
-                if (convId == null) {
+                // A conversation can be deleted from another UI action while this
+                // ViewModel still holds its ID. Never attach a new message to a stale FK.
+                if (convId == null || !dao.conversationExists(convId)) {
                     convId = dao.insertConversation(
                         ConversationEntity(
                             title = content.take(40),
@@ -559,16 +581,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val cid: Long = convId
                 val now = System.currentTimeMillis()
-                dao.insertMessage(
-                    MessageEntity(
-                        conversationId = cid,
-                        role = "user",
-                        content = content,
-                        createdAt = now,
-                        tokensEstimate = TokenEstimator.estimate(content)
+                database.withTransaction {
+                    check(dao.conversationExists(cid)) {
+                        "Диалог был удалён до сохранения сообщения. Отправьте запрос ещё раз."
+                    }
+                    dao.insertMessage(
+                        MessageEntity(
+                            conversationId = cid,
+                            role = "user",
+                            content = content,
+                            createdAt = now,
+                            tokensEstimate = TokenEstimator.estimate(content)
+                        )
                     )
-                )
-                dao.touch(cid, now)
+                    dao.touch(cid, now)
+                }
                 generateReply(cid)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
@@ -742,24 +769,48 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _streaming.value = sb.toString()
             }
             if (sb.isNotEmpty()) {
-                dao.insertMessage(
-                    MessageEntity(
-                        conversationId = cid,
-                        role = "assistant",
-                        content = sb.toString(),
-                        createdAt = System.currentTimeMillis(),
-                        tokensEstimate = TokenEstimator.estimate(sb.toString()),
-                        latencyMs = System.currentTimeMillis() - startedAt
-                    )
-                )
-                aiLayerCoordinator.recordTrainingExample()
-                aiLayerCoordinator.synchronizeLocalState()
-                dao.touch(cid, System.currentTimeMillis())
                 RuntimeDiagnostics.mark(
                     getApplication(),
-                    "generate:response-saved",
-                    "response saved; estimated tokens=${TokenEstimator.estimate(sb.toString())}; chars=${sb.length}"
+                    "generate:assistant-save-start",
+                    "conversationId=$cid; chars=${sb.length}"
                 )
+                // Generation may outlive the conversation (for example, the user
+                // deletes it while the model is decoding). Check and write atomically:
+                // the FK can no longer fail between the existence check and INSERT.
+                val saved = database.withTransaction {
+                    if (!dao.conversationExists(cid)) {
+                        false
+                    } else {
+                        dao.insertMessage(
+                            MessageEntity(
+                                conversationId = cid,
+                                role = "assistant",
+                                content = sb.toString(),
+                                createdAt = System.currentTimeMillis(),
+                                tokensEstimate = TokenEstimator.estimate(sb.toString()),
+                                latencyMs = System.currentTimeMillis() - startedAt
+                            )
+                        )
+                        dao.touch(cid, System.currentTimeMillis())
+                        true
+                    }
+                }
+                if (saved) {
+                    aiLayerCoordinator.recordTrainingExample()
+                    aiLayerCoordinator.synchronizeLocalState()
+                    RuntimeDiagnostics.mark(
+                        getApplication(),
+                        "generate:response-saved",
+                        "response saved; estimated tokens=${TokenEstimator.estimate(sb.toString())}; chars=${sb.length}"
+                    )
+                } else {
+                    RuntimeDiagnostics.mark(
+                        getApplication(),
+                        "generate:conversation-missing",
+                        "conversationId=$cid was deleted while generation was running; response was not persisted"
+                    )
+                    _error.value = "Диалог был удалён во время генерации. Ответ не сохранён."
+                }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel

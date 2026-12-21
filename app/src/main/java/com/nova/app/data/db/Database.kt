@@ -76,6 +76,9 @@ interface ChatDao {
     @Query("SELECT * FROM messages ORDER BY conversationId ASC, createdAt ASC")
     suspend fun getAllMessages(): List<MessageEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM conversations WHERE id = :conversationId)")
+    suspend fun conversationExists(conversationId: Long): Boolean
+
     @Insert
     suspend fun insertConversation(conversation: ConversationEntity): Long
 
