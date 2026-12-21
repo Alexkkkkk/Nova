@@ -212,9 +212,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val bundledSpec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
         val thermal = ThermalScheduler(app).current()
         val manager = ModelManager(app)
-        val compactCandidates = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
+        val compactSpecs = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
             .mapNotNull(ModelCatalog::byId)
-            .filter(manager::isDownloaded)
+        // SHA-256 verification reads the complete model file (hundreds of MB).
+        // Keep that disk/CPU work off the main thread during startup.
+        val compactCandidates = withContext(Dispatchers.IO) {
+            compactSpecs.filter(manager::isDownloaded)
+        }
         // Honor the exact compact model the user already selected, even if a Xiaomi
         // firmware reports an unexpected SoC/board string and profile detection falls
         // back to "generic". Previously that mismatch skipped native startup entirely.
