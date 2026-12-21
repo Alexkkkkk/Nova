@@ -33,7 +33,7 @@ dependencies {
 
     // LiteRT-LM: GPU/NPU бэкенды. Живёт в репозитории Google Maven (google()),
     // в Maven Central артефакта нет. latest на dl.google.com: 0.20.1.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
