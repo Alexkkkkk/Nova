@@ -409,6 +409,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     OptimizationUiState(error = "Профиль не применён. Проверьте состояние локального рантайма и диагностику.")
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (error: Throwable) {
                 _optimizationState.value = OptimizationUiState(
                     error = error.message ?: "Не удалось применить профиль памяти"
@@ -419,7 +421,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startLocalModel(spec: ModelSpec) {
         viewModelScope.launch {
-            runCatching {
+            try {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
                 val modelPath = if (spec.id == "qwen25-15b-q4km") {
@@ -429,7 +431,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 settings.localModelPath = modelPath
                 _localModelPath.value = settings.localModelPath
-            }.onFailure { error ->
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
                 _error.value = error.message ?: "Не удалось загрузить модель"
             }
         }
@@ -442,6 +446,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 ModelDiagnosticsRunner(localRuntime).runAll(ModelCatalog.models) { progress ->
                     _modelDiagnostics.value = progress.toUiState()
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                _modelDiagnostics.value = _modelDiagnostics.value.copy(
+                    running = false,
+                    finishedMessage = "Диагностика остановлена пользователем"
+                )
+                throw cancel
             } catch (error: Throwable) {
                 _modelDiagnostics.value = _modelDiagnostics.value.copy(
                     running = false,
@@ -460,7 +470,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 finishedMessage = "Диагностика остановлена пользователем"
             )
         }
-        localRuntime.close()
+        // ModelDiagnosticsRunner closes the native runtime in runOne's finally
+        // after cancellation has propagated through the active generation flow.
     }
 
     fun connectGitHub(token: String) {
