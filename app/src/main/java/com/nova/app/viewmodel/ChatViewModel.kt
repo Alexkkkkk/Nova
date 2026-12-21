@@ -168,6 +168,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
     private val sendInProgress = AtomicBoolean(false)
+    /** Prevents a new chat request while a model file/runtime is being replaced or tested. */
+    private val modelMutationInProgress = AtomicBoolean(false)
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -336,6 +338,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Копирует модель во внутреннее хранилище приложения; исходный URI больше не нужен. */
     fun importLocalModel(uri: Uri) {
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
         viewModelScope.launch {
             try {
                 localRuntime.withModelReplacement {
@@ -367,11 +373,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (error: Exception) {
                 File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
                 _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun clearLocalModel() {
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
         viewModelScope.launch {
             try {
                 localRuntime.withModelReplacement {
@@ -387,12 +399,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 throw cancel
             } catch (error: Exception) {
                 _error.value = "Не удалось отключить модель: ${error.message ?: "ошибка"}"
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun applyMemorySaver() {
-        if (_optimizationState.value.running) return
+        if (_optimizationState.value.running || _busy.value ||
+            !modelMutationInProgress.compareAndSet(false, true)
+        ) return
         _optimizationState.value = OptimizationUiState(running = true)
         viewModelScope.launch {
             try {
@@ -415,11 +431,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _optimizationState.value = OptimizationUiState(
                     error = error.message ?: "Не удалось применить профиль памяти"
                 )
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun startLocalModel(spec: ModelSpec) {
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
         viewModelScope.launch {
             try {
                 localRuntime.initialize(spec)
@@ -435,12 +457,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 throw cancel
             } catch (error: Throwable) {
                 _error.value = error.message ?: "Не удалось загрузить модель"
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun runModelDiagnostics() {
-        if (diagnosticsJob?.isActive == true) return
+        if (diagnosticsJob?.isActive == true || _busy.value ||
+            !modelMutationInProgress.compareAndSet(false, true)
+        ) return
         diagnosticsJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 ModelDiagnosticsRunner(localRuntime).runAll(ModelCatalog.models) { progress ->
@@ -457,6 +483,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     running = false,
                     finishedMessage = "Диагностика остановлена: ${error.message ?: error.javaClass.simpleName}"
                 )
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
@@ -586,7 +614,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runAgentCommand(content.removePrefix("/run").trim())
             return
         }
-        if (_busy.value || !sendInProgress.compareAndSet(false, true)) {
+        if (_busy.value || modelMutationInProgress.get() || !sendInProgress.compareAndSet(false, true)) {
             // Молчаливый return выглядел как зависшее приложение: нажатие «отправить»
             // не давало ни сообщения, ни индикатора, ни ошибки.
             _error.value = "Модель ещё генерирует предыдущий ответ — дождитесь его."
