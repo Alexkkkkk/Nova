@@ -1,0 +1,71 @@
+name: Automatic CI Failure Triage
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - CodeQL Security Analysis
+      - Dependency Review
+      - Release
+    types: [completed]
+
+permissions:
+  actions: read
+  issues: write
+
+concurrency:
+  group: failure-triage-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open one diagnostic issue per failed run
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+            const title = `[automation] ${run.name} failed (run ${run.id})`;
+
+            const existing = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'all',
+              per_page: 100,
+            });
+            if (existing.data.some(issue => issue.title === title)) {
+              core.info(`Issue already exists for workflow run ${run.id}`);
+              return;
+            }
+
+            const pullRequests = (run.pull_requests || [])
+              .map(pr => `- #${pr.number}: ${pr.html_url}`)
+              .join('\n') || '- No pull request was attached to this run.';
+
+            const body = [
+              'This issue was created automatically after a GitHub Actions workflow failed.',
+              '',
+              `- **Workflow:** ${run.name}`,
+              `- **Run:** ${run.html_url}`,
+              `- **Run ID:** ${run.id}`,
+              `- **Branch:** ${run.head_branch || 'unknown'}`,
+              `- **Commit:** ${run.head_sha || 'unknown'}`,
+              `- **Event:** ${run.event || 'unknown'}`,
+              '',
+              '### Related pull requests',
+              pullRequests,
+              '',
+              'Open the workflow run above, inspect the first failing step, and link the fix to this issue.',
+              'This issue is a notification, not proof that the failure is a product bug.',
+            ].join('\n');
+
+            await github.rest.issues.create({
+              owner,
+              repo,
+              title,
+              body,
+            });
