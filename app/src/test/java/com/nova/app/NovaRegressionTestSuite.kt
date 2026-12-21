@@ -1,0 +1,34 @@
+package com.nova.app
+
+import com.nova.app.ai.LlamaPromptTest
+import com.nova.app.ai.LocalAiEngineTest
+import com.nova.app.ai.MemoryGuardTest
+import com.nova.app.ai.MemoryPressurePolicyTest
+import com.nova.app.ai.ModelCatalogTest
+import com.nova.app.ai.OptimizationTest
+import com.nova.app.ai.PromptBudgetTest
+import com.nova.app.ai.TokenEstimatorTest
+import com.nova.app.update.AutoUpdaterTest
+import org.junit.runner.RunWith
+import org.junit.runners.Suite
+
+/**
+ * Единая точка запуска JVM regression tests Nova.
+ *
+ * Suite намеренно включает memory safety, optimization/profile synchronization,
+ * model metadata, prompt/token accounting и update safety, чтобы CI мог запускать
+ * один воспроизводимый набор без риска забыть новый regression class.
+ */
+@RunWith(Suite::class)
+@Suite.SuiteClasses(
+    LlamaPromptTest::class,
+    LocalAiEngineTest::class,
+    MemoryGuardTest::class,
+    MemoryPressurePolicyTest::class,
+    ModelCatalogTest::class,
+    OptimizationTest::class,
+    PromptBudgetTest::class,
+    TokenEstimatorTest::class,
+    AutoUpdaterTest::class
+)
+class NovaRegressionTestSuite

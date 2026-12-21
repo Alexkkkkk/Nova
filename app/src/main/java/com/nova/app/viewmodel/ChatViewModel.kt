@@ -17,8 +17,10 @@ import com.nova.app.ai.ModelDiagnosticsProgress
 import com.nova.app.ai.ModelDiagnosticsRunner
 import com.nova.app.ai.ModelCatalog
 import com.nova.app.ai.ModelSpec
+import com.nova.app.ai.ModelManager
 import com.nova.app.ai.PromptBudget
 import com.nova.app.ai.RuntimeSnapshot
+import com.nova.app.ai.ThermalScheduler
 import com.nova.app.ai.TokenEstimator
 import com.nova.app.data.SettingsRepository
 import com.nova.app.data.ThemeRepository
@@ -195,29 +197,47 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Автоматический запуск локального рантайма на встроенной Qwen2.5-1.5B при старте
-     * приложения. Если модель не загружается (мало памяти, не та архитектура и т.п.),
-     * ошибка тихо логируется, а чат продолжает работать на fallback-движке — то же
-     * поведение, что и при обычной отправке сообщения без поднятого рантайма.
+     * Автозапуск локального рантайма без неожиданной загрузки большой модели.
+     * На Snapdragon 680 уже скачанная 0.5B Q4_K_M имеет приоритет; если её нет,
+     * сохраняется прежний встроенный 1.5B-путь. Компактные модели скачиваются
+     * только после явного выбора в каталоге пользователем.
      */
     private suspend fun autoStartBundledRuntime() {
         if (localRuntime.isReady()) return
-        val bundledPath = File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
-        if (settings.localModelPath != bundledPath) return
-        val spec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
+        val app = getApplication<Application>()
+        val bundledPath = File(app.filesDir, "models/nova-model.gguf").absolutePath
+        val bundledSpec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
+        val thermal = ThermalScheduler(app).current()
+        val manager = ModelManager(app)
+        val compactCandidates = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
+            .mapNotNull(ModelCatalog::byId)
+            .filter(manager::isDownloaded)
+        val preferred = if (thermal.deviceProfile == "snapdragon-680") {
+            compactCandidates.firstOrNull()
+        } else null
+        val spec = preferred ?: bundledSpec
+        val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
+
+        if (preferred == null && settings.localModelPath != bundledPath) return
         runCatching { localRuntime.initialize(spec) }
+            .onSuccess {
+                if (preferred != null) settings.localModelPath = modelPath
+            }
             .onFailure { firstError ->
-                android.util.Log.w("ChatViewModel", "Автозапуск встроенной модели не удался: ${firstError.message}")
-                // На устройствах с малой памятью сначала пробуем 0.5B Q4_0:
-                // это качественнее Q2_K, но всё ещё существенно меньше 1.5B.
-                // Q2_K остаётся вторым fallback, если Q4_0 не помещается или
-                // backend не поддерживает этот файл на конкретной ABI.
-                val fallbacks = listOf("qwen25-05b-q40", "qwen25-05b-q2k")
-                    .mapNotNull(ModelCatalog::byId)
-                    .filter { it.id != spec.id }
-                for (compact in fallbacks) {
+                android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${firstError.message}")
+                // Fallbacks are restricted to files already present locally: startup
+                // must not silently download 400–500 MB over a metered connection.
+                val fallbackCandidates = if (preferred == null) {
+                    compactCandidates
+                } else {
+                    compactCandidates.dropWhile { it.id != spec.id }.drop(1)
+                }
+                for (compact in fallbackCandidates) {
                     val fallbackResult = runCatching { localRuntime.initialize(compact) }
-                    if (fallbackResult.isSuccess) break
+                    if (fallbackResult.isSuccess) {
+                        settings.localModelPath = manager.modelFile(compact).absolutePath
+                        break
+                    }
                     android.util.Log.w(
                         "ChatViewModel",
                         "Fallback ${compact.id} не поднялся: ${fallbackResult.exceptionOrNull()?.message}"
@@ -807,7 +827,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?: return PromptBudget.PROMPT_TOKEN_BUDGET
         val formattingReserve = 128
         val availableForHistory = inference.contextTokens - inference.maxTokens - formattingReserve
-        return minOf(PromptBudget.PROMPT_TOKEN_BUDGET, availableForHistory.coerceAtLeast(64))
+        val deviceBudget = PromptBudget.forDeviceProfile(inference.deviceProfile)
+        return minOf(deviceBudget, availableForHistory.coerceAtLeast(64))
     }
 
     private suspend fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {

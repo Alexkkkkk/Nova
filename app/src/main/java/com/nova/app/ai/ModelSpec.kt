@@ -56,6 +56,12 @@ object ModelCatalog {
             "qwen2.5-0.5b-instruct-q2_k.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf",
             415_182_688L, 8_192, 1024, 24, 2, 64, "q2_k"),
+        // Official Qwen GGUF Content-Length: 491,400,032 bytes. ModelManager
+        // validates this value byte-for-byte; do not use a rounded MB value.
+        ModelSpec("qwen25-05b-q4km", "Qwen2.5 0.5B Q4_K_M (для Snapdragon 680)",
+            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            491_400_032L, 32_768, 1536, 24, 2, 64, "q4_k_m"),
         ModelSpec("qwen25-05b-q40", "Qwen2.5 0.5B Q4_0 (компактная)",
             "qwen2.5-0.5b-instruct-q4_0.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf",

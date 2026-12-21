@@ -85,8 +85,8 @@ jobs:
       - name: Prepare bundled local GGUF model
         run: ./scripts/prepare_local_model.sh
 
-      - name: Run Android unit tests, lint and build debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest lint assembleDebug
+      - name: Run unified JVM regression suite, lint and build debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest --tests com.nova.app.NovaRegressionTestSuite lint assembleDebug
 
       - name: Verify Nova JNI does not depend on colliding llama.cpp shared libraries
         run: |
