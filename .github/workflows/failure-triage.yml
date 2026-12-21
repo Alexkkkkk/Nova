@@ -5,7 +5,7 @@ on:
     workflows:
       - CI
       - CodeQL Security Analysis
-      - Dependency Review
+      - Dependency Vulnerability Audit
       - Release
     types: [completed]
 
