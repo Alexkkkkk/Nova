@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 292,
+  "dialogues": 270,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "897a7d488ef3da1b60fde29ce66deba037002ac4d1c2b34aeac5fc65f0b15cac",
-      "chars": 21667
+      "sha256": "bde0a1f9f40948f24540ac3a03f15d2c1d86d01a6c515ab45c8377a341899c9b",
+      "chars": 9807
     },
     {
       "source": "CONTRIBUTING.md",
@@ -23,8 +23,8 @@
     },
     {
       "source": "SECURITY.md",
-      "sha256": "7515c85afdb230d4d5757e8e1f4e55179032e025d4e1f6139772fe429edcc70d",
-      "chars": 1650
+      "sha256": "37da04f7f91d172a49f4af8b1484b217d54bf523173115029a2ffab4476cb485",
+      "chars": 2622
     },
     {
       "source": "training/README.md",
@@ -43,8 +43,8 @@
     },
     {
       "source": "docs/code-review.md",
-      "sha256": "bfe6b698b15e5d88d5d21add52da41aee09ee199266aaac6425fa22be047d38d",
-      "chars": 13464
+      "sha256": "8517249d905877b2930daa3ff2ff92bdfb4460e320d97fbba1a4bbbebe405fa4",
+      "chars": 13784
     },
     {
       "source": "docs/crash-analysis-2026-12.md",
@@ -73,8 +73,8 @@
     },
     {
       "source": "docs/llamacpp-engine.md",
-      "sha256": "6e36911dc98c9f1bc93c8f534677c190ec0775c27e556c84554912b81c486208",
-      "chars": 5508
+      "sha256": "d2761aa128a72abe7d2ea4e909a8cfe893f18d15fb9e6f612889265d7ab1fef0",
+      "chars": 6004
     },
     {
       "source": "docs/local-ai-unified.md",
