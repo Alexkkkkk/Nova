@@ -338,28 +338,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun importLocalModel(uri: Uri) {
         viewModelScope.launch {
             try {
-                val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
-                val target = File(modelsDir, "user-imported.gguf")
-                val part = File(modelsDir, "user-imported.gguf.part")
-                // Never overwrite a file that may still be mmap-ed by llama.cpp.
-                closeLocalEngine()
-                localEngineFailedPath = null
-                localRuntime.close()
-                RuntimeDiagnostics.mark(getApplication(), "import:prepare", "closed active runtime before replacing model")
-                withContext(Dispatchers.IO) {
-                    part.delete()
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                        part.outputStream().use { output ->
-                            ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
-                        }
-                    } ?: error("Не удалось открыть выбранный файл")
-                    if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
-                    ModelFileIntegrity.replaceAtomically(part, target)
+                localRuntime.withModelReplacement {
+                    val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
+                    val target = File(modelsDir, "user-imported.gguf")
+                    val part = File(modelsDir, "user-imported.gguf.part")
+                    // The runtime lock guarantees no inference is using the mmap-ed file.
+                    closeLocalEngine()
+                    localEngineFailedPath = null
+                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "runtime quiesced before replacing model")
+                    withContext(Dispatchers.IO) {
+                        part.delete()
+                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                            part.outputStream().use { output ->
+                                ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
+                            }
+                        } ?: error("Не удалось открыть выбранный файл")
+                        if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
+                        ModelFileIntegrity.replaceAtomically(part, target)
+                    }
+                    settings.localModelPath = target.absolutePath
+                    _localModelPath.value = target.absolutePath
+                    RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
+                    _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
                 }
-                settings.localModelPath = target.absolutePath
-                _localModelPath.value = target.absolutePath
-                RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
-                _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
+                throw cancel
             } catch (error: Exception) {
                 File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
                 _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
@@ -368,14 +372,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearLocalModel() {
-        closeLocalEngine()
-        localEngineFailedPath = null
-        localRuntime.close()
-        settings.localModelPath = ""
-        _localModelPath.value = ""
-        bundledModelChecked = false
-        _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
-        viewModelScope.launch { ensureBundledModel() }
+        viewModelScope.launch {
+            try {
+                localRuntime.withModelReplacement {
+                    closeLocalEngine()
+                    localEngineFailedPath = null
+                    settings.localModelPath = ""
+                    _localModelPath.value = ""
+                    bundledModelChecked = false
+                    _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+                    ensureBundledModel()
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _error.value = "Не удалось отключить модель: ${error.message ?: "ошибка"}"
+            }
+        }
     }
 
     fun applyMemorySaver() {
