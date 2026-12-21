@@ -17,9 +17,10 @@ jobs:
   automerge:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
+    # Only Dependabot PRs are eligible. Human-authored PRs always require review.
+    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - name: Wait for Python and Android CI on this exact commit
+      - name: Wait for all required checks on this exact Dependabot commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
