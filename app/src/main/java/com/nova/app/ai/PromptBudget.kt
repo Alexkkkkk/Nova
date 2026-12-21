@@ -15,6 +15,14 @@ object PromptBudget {
     /** Ограничиваем prefill на CPU: сохраняем свежий контекст, но не перегружаем старой историей. */
     const val PROMPT_TOKEN_BUDGET = 384
 
+    /** Более консервативный prefill-бюджет для CPU-профиля Snapdragon 680. */
+    const val SNAPDRAGON_680_PROMPT_TOKEN_BUDGET = 256
+
+    fun forDeviceProfile(deviceProfile: String): Int = when (deviceProfile) {
+        "snapdragon-680" -> SNAPDRAGON_680_PROMPT_TOKEN_BUDGET
+        else -> PROMPT_TOKEN_BUDGET
+    }
+
     /** Отдельный лимит для контекста, автоматически подмешиваемого по публичной ссылке. */
     const val GITHUB_CONTEXT_TOKEN_BUDGET = 256
 

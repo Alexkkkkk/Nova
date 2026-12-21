@@ -197,11 +197,13 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         if (fallback != null) {
             val startedAt = System.currentTimeMillis()
             var emittedChars = 0
+            var estimatedOutputTokens = 0
             var firstChunkAt: Long? = null
             RuntimeDiagnostics.mark(context, "generate:jni-start", "starting JNI token generation", current?.fileName ?: "")
             return fallback.generateStream(messages)
             .onEach {
                 emittedChars += it.length
+                estimatedOutputTokens += TokenEstimator.estimate(it)
                 if (firstChunkAt == null) {
                     firstChunkAt = System.currentTimeMillis()
                     RuntimeDiagnostics.mark(
@@ -214,10 +216,16 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .onCompletion { cause ->
                 if (cause == null) {
+                    val completedAt = System.currentTimeMillis()
+                    val firstMs = firstChunkAt?.minus(startedAt) ?: -1
+                    val decodeMs = firstChunkAt?.let { completedAt - it } ?: 0L
+                    val decodeTps = if (decodeMs > 0) {
+                        "%.2f".format(java.util.Locale.US, estimatedOutputTokens * 1000.0 / decodeMs)
+                    } else "n/a"
                     RuntimeDiagnostics.mark(
                         context,
                         "generate:jni-complete",
-                        "JNI stream completed; chars=$emittedChars; firstChunkMs=${firstChunkAt?.minus(startedAt) ?: -1}; elapsedMs=${System.currentTimeMillis() - startedAt}",
+                        "JNI stream completed; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
                         current?.fileName ?: ""
                     )
                 }
@@ -252,11 +260,13 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         }
         var startedAt = 0L
         var emittedChars = 0
+        var estimatedOutputTokens = 0
         var firstChunkAt: Long? = null
         return engine.streamChat(messages)
             .onStart {
                 startedAt = System.currentTimeMillis()
                 emittedChars = 0
+                estimatedOutputTokens = 0
                 firstChunkAt = null
                 RuntimeDiagnostics.mark(
                     context,
@@ -267,6 +277,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .onEach { chunk ->
                 emittedChars += chunk.length
+                estimatedOutputTokens += TokenEstimator.estimate(chunk)
                 if (firstChunkAt == null && chunk.isNotEmpty()) {
                     firstChunkAt = System.currentTimeMillis()
                     RuntimeDiagnostics.mark(
@@ -279,12 +290,20 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .onCompletion { cause ->
                 when {
-                    cause == null && emittedChars > 0 -> RuntimeDiagnostics.mark(
-                        context,
-                        "generate:$backendKey-complete",
-                        "stream completed; backend=$backendName; chars=$emittedChars; firstChunkMs=${firstChunkAt?.minus(startedAt) ?: -1}; elapsedMs=${System.currentTimeMillis() - startedAt}",
-                        current?.fileName ?: ""
-                    )
+                    cause == null && emittedChars > 0 -> {
+                        val completedAt = System.currentTimeMillis()
+                        val firstMs = firstChunkAt?.minus(startedAt) ?: -1
+                        val decodeMs = firstChunkAt?.let { completedAt - it } ?: 0L
+                        val decodeTps = if (decodeMs > 0) {
+                            "%.2f".format(java.util.Locale.US, estimatedOutputTokens * 1000.0 / decodeMs)
+                        } else "n/a"
+                        RuntimeDiagnostics.mark(
+                            context,
+                            "generate:$backendKey-complete",
+                            "stream completed; backend=$backendName; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
+                            current?.fileName ?: ""
+                        )
+                    }
                     cause == null -> RuntimeDiagnostics.mark(
                         context,
                         "generate:$backendKey-empty",

@@ -1,6 +1,7 @@
 package com.nova.app.ai.opt
 
 import android.content.Context
+import com.nova.app.ai.TokenEstimator
 import org.json.JSONObject
 import java.io.File
 
@@ -91,10 +92,14 @@ data class BenchmarkResult(
     val outputTokens: Int,
     val lowMemory: Boolean = false,
     val fallbackReason: String? = null,
-    val pssKb: Long = 0
+    val pssKb: Long = 0,
+    val pssBeforeKb: Long = 0
 ) {
     val tokensPerSecond: Double
         get() = if (elapsedMs <= 0) 0.0 else outputTokens * 1000.0 / elapsedMs
+
+    val pssDeltaKb: Long
+        get() = if (pssKb > 0 && pssBeforeKb > 0) pssKb - pssBeforeKb else 0
 }
 
 /** Deterministic policy: reject unsafe runs, then prefer latency without a large regression. */
@@ -169,6 +174,7 @@ class OptimizationAuditLogger(private val filesDir: File) {
         put("profile", profileJson(result.profile)); put("firstChunkMs", result.firstChunkMs)
         put("elapsedMs", result.elapsedMs); put("outputTokens", result.outputTokens)
         put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
+        put("pssBeforeKb", result.pssBeforeKb); put("pssDeltaKb", result.pssDeltaKb)
         result.fallbackReason?.let { put("fallbackReason", it) }
     }
 

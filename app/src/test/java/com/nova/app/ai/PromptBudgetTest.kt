@@ -17,6 +17,12 @@ class PromptBudgetTest {
         history.sumOf { TokenEstimator.estimate(it.second) }
 
     @Test
+    fun snapdragon680UsesConservativePromptBudget() {
+        assertEquals(256, PromptBudget.forDeviceProfile("snapdragon-680"))
+        assertEquals(PromptBudget.PROMPT_TOKEN_BUDGET, PromptBudget.forDeviceProfile("generic"))
+    }
+
+    @Test
     fun shortHistoryIsReturnedUnchanged() {
         val input = listOf("user" to "Привет", "assistant" to "Привет! Чем помочь?")
 
