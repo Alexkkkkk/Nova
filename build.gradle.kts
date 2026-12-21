@@ -11,5 +11,5 @@ plugins {
 
     // KSP с версии 2.3.0 не привязан к версии Kotlin (standalone-нумерация);
     // 2.3.15 требует Gradle 8.13+ и KGP 2.2.10+ — оба условия выполнены.
-    id("com.google.devtools.ksp") version "2.3.15" apply false
+    id("com.google.devtools.ksp") version "2.3.16" apply false
 }
