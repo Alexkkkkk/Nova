@@ -39,11 +39,11 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build")]
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Review dependency changes" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
-              | ($required | length == 3)
+              | ($required | length == 6)
                 and all($required[]; .status == "completed" and .conclusion == "success")
             ' <<<"$checks" >/dev/null; then
               break
@@ -52,7 +52,7 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build")
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Review dependency changes" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")
               ]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
