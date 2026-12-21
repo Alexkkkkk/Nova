@@ -100,7 +100,7 @@ jobs:
                   owner, repo, pull_number: number,
                   headers: { accept: 'application/vnd.github.diff' },
                 });
-                metadata.diff = String(diff).slice(0, 18000);
+                metadata.diff = String(diff.data ?? diff).slice(0, 18000);
               }
             }
 
