@@ -16,7 +16,7 @@ OUT_GGUF="${2:-nova-qwen-q4_k_m.gguf}"
 QUANT="${QUANT:-Q4_K_M}"
 LLAMA_DIR="${LLAMA_DIR:-.cache/llama.cpp}"
 LLAMA_REPO="${LLAMA_REPO:-https://github.com/ggml-org/llama.cpp.git}"
-PINNED_LLAMA_COMMIT="d2f83055d6e3b379b5d34c4837122a918cf402c2"  # = app/src/main/cpp/llama.cpp submodule
+PINNED_LLAMA_COMMIT="46eb1742db6d2caec1bfa848c5702b1bdcc815e5"  # = app/src/main/cpp/llama.cpp submodule
 LLAMA_REF="${LLAMA_REF:-$PINNED_LLAMA_COMMIT}"
 PY_BIN="${GOPY:-python3}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"

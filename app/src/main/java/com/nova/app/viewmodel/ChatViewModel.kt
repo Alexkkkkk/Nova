@@ -16,6 +16,7 @@ import com.nova.app.ai.LocalModelRuntime
 import com.nova.app.ai.ModelDiagnosticsProgress
 import com.nova.app.ai.ModelDiagnosticsRunner
 import com.nova.app.ai.ModelCatalog
+import com.nova.app.ai.ModelFileIntegrity
 import com.nova.app.ai.ModelSpec
 import com.nova.app.ai.ModelManager
 import com.nova.app.ai.PromptBudget
@@ -250,23 +251,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val configuredPath = settings.localModelPath
         val bundledTarget = File(getApplication<Application>().filesDir, "models/nova-model.gguf")
         val configuredIsBundled = configuredPath == bundledTarget.absolutePath
-        if (bundledModelChecked ||
-            (configuredPath.isNotBlank() && File(configuredPath).isFile &&
-                (!configuredIsBundled || isValidGguf(File(configuredPath))))
-        ) return
+        if (bundledModelChecked) return
+        val configuredModelIsUsable = withContext(Dispatchers.IO) {
+            configuredPath.isNotBlank() && File(configuredPath).isFile &&
+                (!configuredIsBundled || ModelFileIntegrity.isBundledModel(File(configuredPath)))
+        }
+        if (configuredModelIsUsable) return
         withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             val target = File(app.filesDir, "models/nova-model.gguf")
-            if (!isValidGguf(target)) {
-                target.delete()
+            if (!ModelFileIntegrity.isBundledModel(target)) {
+                val part = File(target.parentFile, "nova-model.gguf.part")
+                part.delete()
                 runCatching {
+                    target.parentFile?.mkdirs()
                     app.assets.open("nova-model.gguf").use { input ->
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { output -> input.copyTo(output) }
+                        part.outputStream().use { output ->
+                            ModelFileIntegrity.copyBounded(
+                                input, output, ModelFileIntegrity.BUNDLED_MODEL_SIZE_BYTES
+                            )
+                        }
                     }
-                }
+                    check(ModelFileIntegrity.isBundledModel(part)) {
+                        "Встроенная модель не прошла проверку размера/SHA-256"
+                    }
+                    ModelFileIntegrity.replaceAtomically(part, target)
+                }.onFailure { part.delete() }
             }
-            if (isValidGguf(target)) {
+            if (ModelFileIntegrity.isBundledModel(target)) {
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
             } else if (configuredPath.isNotBlank() && !File(configuredPath).isFile) {
@@ -275,20 +287,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 settings.localModelPath = ""
                 _localModelPath.value = ""
             }
-            bundledModelChecked = true
+            bundledModelChecked = ModelFileIntegrity.isBundledModel(target)
         }
     }
 
-    private fun isValidGguf(file: File): Boolean {
-        if (!file.isFile || file.length() < 1_048_576L) return false
-        return runCatching {
-            file.inputStream().use { input ->
-                val magic = ByteArray(4)
-                input.read(magic) == 4 &&
-                    magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
-            }
-        }.getOrDefault(false)
-    }
+    private fun isValidGguf(file: File): Boolean = ModelFileIntegrity.isGguf(file)
 
     fun localModelDescription(): String {
         val path = settings.localModelPath
@@ -306,8 +309,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
-                val target = File(modelsDir, "nova-model.gguf")
-                val part = File(modelsDir, "nova-model.gguf.part")
+                val target = File(modelsDir, "user-imported.gguf")
+                val part = File(modelsDir, "user-imported.gguf.part")
                 // Never overwrite a file that may still be mmap-ed by llama.cpp.
                 closeLocalEngine()
                 localEngineFailedPath = null
@@ -316,17 +319,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) {
                     part.delete()
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                        part.outputStream().use { output -> input.copyTo(output) }
+                        part.outputStream().use { output ->
+                            ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
+                        }
                     } ?: error("Не удалось открыть выбранный файл")
                     if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
-                    if (target.exists() && !target.delete()) error("Не удалось заменить старую модель")
-                    if (!part.renameTo(target)) error("Не удалось атомарно сохранить модель")
+                    ModelFileIntegrity.replaceAtomically(part, target)
                 }
                 settings.localModelPath = target.absolutePath
                 _localModelPath.value = target.absolutePath
                 RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
                 _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
             } catch (error: Exception) {
+                File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
                 _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
             }
         }
@@ -350,11 +355,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val applied = localRuntime.applyMemorySaver()
                 _optimizationState.value = if (applied) {
+                    val profile = localRuntime.snapshot.value.optimizationProfile
                     OptimizationUiState(
-                        message = "MEMORY_SAVER применён: context=512, mmap; KV q8_0 активен в JNI-бэкенде"
+                        message = if (profile == "CONTEXT_REDUCED_ONLY") {
+                            "Сокращённый профиль применён: context=512, mmap; Llamatik использует свой KV-cache по умолчанию (q8_0 не поддерживается адаптером)"
+                        } else {
+                            "MEMORY_SAVER применён: context=512, mmap, KV q8_0"
+                        }
                     )
                 } else {
-                    OptimizationUiState(error = "Локальный рантайм не готов")
+                    OptimizationUiState(error = "Профиль не применён. Проверьте состояние локального рантайма и диагностику.")
                 }
             } catch (error: Throwable) {
                 _optimizationState.value = OptimizationUiState(

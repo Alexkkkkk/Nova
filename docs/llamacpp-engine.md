@@ -1,130 +1,62 @@
-# LlamaCppEngine: локальный инференс на устройстве
+# Local inference backends and llama.cpp provenance
 
-Документ описывает слой `LlamaCppEngine`, который заменяет `LocalAiEngine`
-настоящей моделью GGUF через llama.cpp, оставаясь в рамках контракта `AiEngine`.
+This document describes the current Nova checkout, not the historical JNI-only implementation.
 
-## 1. Что уже есть в ветке
+## Runtime paths
 
-| Файл | Роль |
-| --- | --- |
-| `app/src/main/java/com/nova/app/ai/LlamaCppEngine.kt` | реализация `AiEngine`, `external`-методы, handle как `Long`, безопасная загрузка `.so` |
-| `app/src/main/java/com/nova/app/ai/LlamaPrompt.kt` | сборка промпта: ChatML / Llama 2 / plain, обрезка истории по бюджету символов |
-| `app/src/main/cpp/llamacpp_jni.cpp` | JNI-мост: `nativeInit`, `nativeGenerate`, `nativeFree`, `nativeBuildInfoNative` |
-| `app/src/main/cpp/CMakeLists.txt` | сборка llama.cpp из git submodule; иначе stub-библиотека |
-| `app/src/test/java/com/nova/app/ai/LlamaPromptTest.kt` | JVM-тесты сборки промпта (без NDK) |
+`LocalModelRuntime` asks `:ai-local` / `UnifiedEngine` to load the selected model first. GGUF models use Llamatik; LiteRT models use LiteRT-LM. If Llamatik cannot load a GGUF, Nova tries its own `LlamaCppEngine` JNI adapter. If both native paths fail, the chat layer falls back to the deterministic `LocalAiEngine` (which is a rules-based fallback, not a language model).
 
-Сабмодуль `app/src/main/cpp/llama.cpp` закреплён на `b10354`
-(`d2f83055d6e3`), где upstream исправил игнорирование CPU affinity mask на Android
-(PR #26838). `taskset` остаётся запасным путём для старых или нестандартных прошивок.
+Llamatik is a separate Maven dependency, `com.llamatik:core:2.6.0`; Nova's git submodule pin does **not** identify the llama.cpp revision packaged inside that artifact. Nova does not include a Llamatik tracker-disable setting in this repository; claims about transitive SDK telemetry must be assessed against the actual resolved artifact and its runtime behavior.
 
-## 2. Границы ответственности
+## Nova's pinned llama.cpp source
 
-`ChatViewModel` зависит от интерфейса, а не от реализации:
+The `app/src/main/cpp/llama.cpp` submodule is pinned by the superproject gitlink to:
 
-```kotlin
-private val localEngine: AiEngine = LocalAiEngine()
-```
+- Full commit: `46eb1742db6d2caec1bfa848c5702b1bdcc815e5`
+- Upstream release tag/build: `b12604` (tagged release)
+- Upstream release note includes the GBNF grammar integer-overflow fix.
 
-Подмена — одна строка:
-
-```kotlin
-private val localEngine: AiEngine = LlamaCppEngine(
-    modelPath = settings.localModelPath,          // путь к .gguf на устройстве
-    systemPrompt = settings.systemPrompt,         // пока нет — передайте null
-    template = ChatTemplate.CHATML,               // зависит от модели
-    threads = 4,
-    contextTokens = 2048,
-    maxTokens = 256
-)
-```
-
-Ни UI, ни сеть, ни Room менять не нужно.
-
-## 3. Правила деградации
-
-Движок **никогда не бросает исключение наружу** из `generate()`. Четыре ситуации
-приводят к откату на `LocalAiEngine`:
-
-| Ситуация | Причина в `lastFallbackReason` |
-| --- | --- |
-| `.so` не загрузилась | `нативная библиотека недоступна: …` |
-| файла модели нет | `файл модели не найден: …` |
-| `nativeInit` вернул 0 | `nativeInit вернул 0` |
-| ошибка в native | текст `IllegalStateException` из C++ |
-
-Состояние для диагностики: `describe()` и `nativeAvailable`. В stub-сборке
-`nativeAvailable == false`, а `generate()` работает как обычный `LocalAiEngine` —
-поэтому ветку можно мержить и собирать без NDK.
-
-## 4. Сборка
-
-Нативный слой включён по умолчанию:
+The pin is reproducible with:
 
 ```bash
-# 1. llama.cpp как сабмодуль (НЕ вендорится в репозиторий)
-git submodule update --init
-
-# 2. сборка с NDK
-./gradlew assembleDebug
+git submodule update --init --recursive
+git -C app/src/main/cpp/llama.cpp rev-parse HEAD
 ```
 
-Без сабмодуля CMake соберёт **stub**: все четыре JNI-символа экспортируются,
-`nativeInit` бросает `IllegalStateException`, Kotlin откатывается на локальный слой.
-Это позволяет проверять JNI-линковку до подключения реальной модели.
+This identifies Nova's JNI fallback only. It should not be used to claim a specific version for Llamatik's separately packaged native library. NVD records were checked on 2026-12-21:
 
-`abiFilters`: `arm64-v8a`, `armeabi-v7a`, `x86_64`.
+| CVE | Upstream affected builds | Relevance to Nova's checked-in build |
+| --- | --- | --- |
+| [CVE-2026-70638](https://nvd.nist.gov/vuln/detail/CVE-2026-70638) | b1886–b7445 inclusive | Pinned build b12604 is newer than the affected range. The advisory is for the upstream LLaMA-Android `new_1batch()` wrapper; Nova compiles its own JNI bridge and does not include that wrapper. |
+| [CVE-2026-137057](https://nvd.nist.gov/vuln/detail/CVE-2026-137057) | b7118 to before b12604 | The pin is b12604, the first unaffected build per the NVD range. The upstream b12604 release note identifies a GBNF grammar integer-overflow fix. Nova also disables the server and does not expose grammar input in its app/JNI call path. |
+| [CVE-2026-119052](https://nvd.nist.gov/vuln/detail/CVE-2026-119052) | b2877 to before b11935 | Pinned build b12604 is newer than the affected range. The advisory is specific to the ggml-rpc server, which Nova does not build or start. |
+| [CVE-2026-155920](https://nvd.nist.gov/vuln/detail/CVE-2026-155920) | b12658–b13467 inclusive | Pinned build b12604 predates the affected range; the described attack requires `ggml-rpc-server`, which Nova does not build or start. |
 
-## 5. Совместимость с llama.cpp
+These conclusions cover Nova's pinned JNI source and current call graph only. They do not establish the version or exposure of Llamatik's separate native artifact, nor do they replace monitoring upstream advisories. The CI/CMake pin check fixes the submodule commit and its native build number to avoid misleading build-info from shallow clones. Android/NDK compilation should be run in CI because this sandbox has no Android SDK.
 
-Код написан под актуальный C API и намеренно сконцентрирован в одном файле.
-Если ваша ревизия llama.cpp отличается, править нужно только эти места:
+## JNI build
 
-| Вызов | Примечание |
-| --- | --- |
-| `#include "llama.h"` | единственный заголовок |
-| `llama_model_load_from_file` | в старых ревизиях — `llama_load_model_from_file` |
-| `llama_model_get_vocab` | в старых ревизиях vocab брался из модели напрямую |
-| `llama_init_from_model` | ранее — `llama_new_context_with_model` |
-| `llama_model_free` | ранее — `llama_free_model` |
-| `llama_batch_get_one` | принимает указатель на токены |
-| `llama_sampler_*` | цепочка сэмплеров: top-k, top-p, temp, dist |
-| `llama_print_system_info` | **единственный** риск в `nativeBuildInfoNative`; при переименовании замените строку |
-| `llama_kv_self_clear` | TODO: очистка KV-cache между диалогами |
-
-## 6. Что осталось сделать (честный статус)
-
-- [x] Контракт `AiEngine` реализован, подмена одной строкой.
-- [x] Безопасная загрузка библиотеки, handle как `Long`, освобождение в `close()`.
-- [x] Сборка промпта + JVM-тесты.
-- [x] CMake + Gradle-флаг, stub-режим без NDK.
-- [x] CI собирает native llama.cpp и проверяет Android unit tests/lint.
-- [x] Встроенная Qwen2.5-1.5B Q4_K_M GGUF-модель (~1 ГБ) копируется из APK во внутреннее хранилище.
-- [x] Выбор файла модели через SAF и сохранение пути в `SettingsRepository`.
-- [x] KV-cache очищается перед каждым новым сообщением.
-- [ ] Потоковая выдача токенов: сейчас `generate()` возвращает строку целиком,
-      потому что таков контракт `AiEngine`. Для стриминга понадобится
-      `AiEngine.stream(messages, onDelta)` и правка `ChatViewModel`.
-- [ ] `NewStringUTF` и эмодзи: для 4-байтовых символов надёжнее возвращать
-      `jbyteArray` и декодировать в Kotlin через `String(bytes, UTF_8)`.
-- [ ] Бюджет памяти: `n_ctx` 2048 на 8 ГБ устройства; проверять через
-      `python -m training.mobile_profile`.
-
-## 7. MNN-AECS и альтернативные backend’ы
-
-MNN-AECS не является drop-in заменой для текущего JNI-движка: исследование описывает
-модифицированные thread/memory pools MNN, отдельный интерфейс переключения ядер и
-внешний этап профилирования. Поэтому его нельзя включить заменой одной зависимости
-без отдельного MNN backend, конвертации моделей и device benchmark. Текущий P0
-закрыт обновлением llama.cpp и thermal/memory планированием; MNN-AECS оставлен как
-отдельный P1-прототип.
-
-## 8. Проверка бюджета памяти перед запуском
+The native fallback is enabled by default. CMake fails if the required llama.cpp submodule is absent; it does not silently build a stub. `-Pnova.enableNative=false` disables Nova's JNI native build for diagnostic builds. Supported JNI ABIs are `arm64-v8a` and `x86_64`. Vulkan is opt-in (`-Pnova.enableVulkan=true`) and needs a compatible Vulkan SDK/toolchain; it is not enabled in standard builds. Llamatik and Nova's JNI library use private/renamed linkage so Android does not resolve colliding llama.cpp shared-library SONAMEs.
 
 ```bash
-python -m training.mobile_profile \
-  --params 1500000000 --ram 6 --quant int4 --ctx 2048 \
-  --layers 28 --kv-heads 8 --head-dim 128
+git submodule update --init --recursive
+./gradlew --no-daemon :app:assembleDebug
 ```
 
-Если оценка не оставляет запаса под Android, уменьшайте `--ctx` до 1024 и
-сокращайте `maxTokens`, а не количество слоёв.
+The JNI bridge currently exposes model initialization, generation/cancellation/free, build information, profile application, KV-cache profile application, and capability probes. C++ and Kotlin declarations should remain in sync when changing `LlamaCppEngine`.
+
+## Model integrity and import
+
+Release builds prepare the bundled Qwen2.5-1.5B Q4_K_M asset in `scripts/prepare_local_model.sh`, checking both exact size (`986,048,768` bytes) and SHA-256 (`1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370`). Runtime repeats the check before atomically installing the asset in app-private storage. A failed/incomplete asset is not promoted.
+
+User-imported GGUFs are copied to a separate app-private file with a 4 GiB streaming cap and a basic GGUF magic check. That check is not a full structural or provenance validation: only import models from trusted sources. Native parsers still process imported model contents.
+
+## Device and optimization behavior
+
+- Snapdragon 680 has a device profile with 4 threads, a conservative context/batch profile, and a **256 estimated-token prompt budget**. This reduces prefill input but does not guarantee a particular latency or tokens/second on all devices.
+- Qwen2.5-0.5B Q4_K_M is the recommended catalog model for Snapdragon 680. Nova does not silently download it on first launch; the user selects it explicitly. The bundled 1.5B model remains for compatibility and is marked experimental for low-end devices.
+- The Llamatik adapter applies context, thread, generation, mmap, batch and Flash Attention parameters before `initGenerateModel`; it currently does not expose K/V cache-type selection. On that backend, the memory-saver action can reduce context but reports that q8_0 KV-cache is not applied.
+- The JNI backend exposes its own q8_0 KV-cache and context/profile controls. A requested profile is reported as active only if the JNI apply operations succeed.
+- Flash Attention and MTP remain disabled in the Llamatik CPU baseline; no Vulkan acceleration or speedup claim is enabled by default.
+
+Run the device checklist in [device-testing.md](device-testing.md) for real-device measurements. JVM tests and CI builds do not replace hardware benchmarks.

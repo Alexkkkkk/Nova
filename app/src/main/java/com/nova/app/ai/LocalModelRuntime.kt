@@ -101,9 +101,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             val bundled = File(context.filesDir, "models/nova-model.gguf")
             // Релизный APK уже содержит Qwen2.5-1.5B Q4_K_M. Не скачиваем вторую копию
             // и не требуем интернет для первого запуска автономного слоя.
-            val file = if (spec.id == "qwen25-15b-q4km" && bundled.isFile &&
-                bundled.length() == spec.sizeBytes
-            ) {
+            val file = if (spec.id == "qwen25-15b-q4km" && ModelFileIntegrity.isBundledModel(bundled)) {
                 RuntimeDiagnostics.mark(context, "initialize:model-ready", "using bundled GGUF", bundled.absolutePath)
                 _state.value = LocalAiState.Downloading(1f)
                 bundled
@@ -153,23 +151,34 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
                 if (native.nativeAvailable && native.probe()) {
                     if (profile != null) {
-                        native.applyProfile(profile.copy(context = safeContext))
-                        native.applyMemoryProfile(profile.copy(context = safeContext))
+                        val profileApplied = native.applyProfile(profile.copy(context = safeContext))
+                        val memoryProfileApplied = profileApplied &&
+                            native.applyMemoryProfile(profile.copy(context = safeContext))
+                        if (!profileApplied || !memoryProfileApplied) {
+                            val reason = native.lastFallbackReason ?: "JNI не применил optimization profile"
+                            native.close()
+                            error(reason)
+                        }
                     }
                     fallbackEngine?.close()
                     fallbackEngine = native
                     current = spec
+                    val effectiveInference = thermal.copy(
+                        threads = profile?.threads ?: thermal.threads,
+                        batchSize = profile?.batch ?: thermal.batchSize,
+                        contextTokens = safeContext
+                    )
                     _snapshot.value = RuntimeSnapshot(
                         model = spec,
                         memory = memory,
-                        inference = thermal.copy(contextTokens = safeContext),
+                        inference = effectiveInference,
                         native = true,
                         backend = "llama.cpp (JNI)",
                         optimizationProfile = if (profile == null) "SAFE_BASELINE" else "MEMORY_SAVER",
                         pssKb = MemoryMetrics.currentPssKb(context)
                     )
                     _state.value = LocalAiState.Ready(spec)
-                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}", file.absolutePath, safeContext)
+                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
                 RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
@@ -178,21 +187,31 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
 
             current = spec
+            val effectiveInference = thermal.copy(
+                threads = profile?.threads ?: thermal.threads,
+                batchSize = profile?.batch ?: thermal.batchSize,
+                contextTokens = safeContext
+            )
+            val appliedProfile = when {
+                profile == null -> "SAFE_BASELINE"
+                engine.backendName.equals("Llamatik", ignoreCase = true) -> "CONTEXT_REDUCED_ONLY"
+                else -> "MEMORY_SAVER"
+            }
             _snapshot.value = RuntimeSnapshot(
                 model = spec,
                 memory = memory,
-                inference = thermal.copy(contextTokens = safeContext),
+                inference = effectiveInference,
                 native = true,
                 backend = engine.backendName,
                 mtpEnabled = engine.mtpEnabled,
-                optimizationProfile = if (profile == null) "SAFE_BASELINE" else "MEMORY_SAVER",
+                optimizationProfile = appliedProfile,
                 pssKb = MemoryMetrics.currentPssKb(context)
             )
             _state.value = LocalAiState.Ready(spec)
             RuntimeDiagnostics.mark(
                 context,
                 "ready:${engine.backendName ?: "native"}",
-                "native runtime ready; profile=${thermal.deviceProfile}; threads=${thermal.threads}; batch=${thermal.batchSize}; maxTokens=${thermal.maxTokens}; context=$safeContext; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
+                "native runtime ready; profile=${thermal.deviceProfile}; optimizationProfile=$appliedProfile; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}; maxTokens=${effectiveInference.maxTokens}; context=${effectiveInference.contextTokens}; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
                 file.absolutePath,
                 safeContext
             )
@@ -376,7 +395,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     suspend fun applyMemorySaver(): Boolean {
         val spec = current ?: return false
         initialize(spec, InferenceProfile.MEMORY_SAVER)
-        return isReady()
+        return isReady() && _snapshot.value.optimizationProfile in setOf("MEMORY_SAVER", "CONTEXT_REDUCED_ONLY")
     }
 
     override fun close() {

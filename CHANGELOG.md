@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Local model and updater integrity
+
+- Verify the bundled GGUF's exact size and SHA-256 at build time and again before
+  atomically installing it; cap streaming imports at 4 GiB and keep imported files
+  separate from the bundled model.
+- Require a valid APK SHA-256 from the GitHub asset digest or release checksum
+  sidecar before an update can be staged. APK package, version and installed
+  signer checks remain enforced.
+- Report actual optimization behavior: Llamatik's adapter does not expose KV
+  cache type selection, and failed JNI profile application is no longer reported
+  as successful.
+- Pin and document the exact llama.cpp submodule commit and distinguish it from
+  the separately versioned Llamatik native dependency.
+- Update the llama.cpp submodule to upstream b12604, including the GBNF grammar
+  integer-overflow fix, and keep CMake build metadata tied to the exact commit.
+
 ## v0.8.23 — 2026-12-20
 
 ### Snapdragon inference diagnostics

@@ -5,6 +5,7 @@ import com.nova.app.ai.LocalAiEngineTest
 import com.nova.app.ai.MemoryGuardTest
 import com.nova.app.ai.MemoryPressurePolicyTest
 import com.nova.app.ai.ModelCatalogTest
+import com.nova.app.ai.ModelFileIntegrityTest
 import com.nova.app.ai.OptimizationTest
 import com.nova.app.ai.PromptBudgetTest
 import com.nova.app.ai.TokenEstimatorTest
@@ -26,6 +27,7 @@ import org.junit.runners.Suite
     MemoryGuardTest::class,
     MemoryPressurePolicyTest::class,
     ModelCatalogTest::class,
+    ModelFileIntegrityTest::class,
     OptimizationTest::class,
     PromptBudgetTest::class,
     TokenEstimatorTest::class,

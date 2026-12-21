@@ -57,7 +57,7 @@ object AutoUpdater {
         val apkUrl: String,
         val releaseNotes: String?,
         val apkSizeBytes: Long?,
-        val sha256: String?
+        val sha256: String
     )
 
     data class DownloadProgress(val downloadedBytes: Long, val totalBytes: Long?) {
@@ -139,11 +139,35 @@ object AutoUpdater {
                 }
 
                 val size = apkAsset.optLong("size", -1L).takeIf { it > 0L }
-                val digestValue = apkAsset.optString("digest")
-                val digest = digestValue.takeIf { it.startsWith("sha256:", ignoreCase = true) }
-                    ?.substringAfter(':')
-                    ?.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
-                    ?.lowercase(Locale.ROOT)
+                val digestValue = apkAsset.optString("digest").takeIf { it.isNotBlank() && it != "null" }
+                val digest = if (digestValue != null) {
+                    parseGitHubSha256Digest(digestValue)
+                } else {
+                    val checksumAsset = (0 until assets.length())
+                        .map { assets.getJSONObject(it) }
+                        .firstOrNull { it.optString("name") == "${apkAsset.optString("name")}.sha256" }
+                        ?: throw IOException("В релизе нет SHA-256 для APK; обновление остановлено.")
+                    val checksumUrl = checksumAsset.optString("browser_download_url")
+                    val parsedChecksumUrl = Uri.parse(checksumUrl)
+                    if (parsedChecksumUrl.scheme != "https" || parsedChecksumUrl.host != "github.com") {
+                        throw IOException("Ссылка на checksum APK не прошла проверку безопасности.")
+                    }
+                    val checksumRequest = Request.Builder()
+                        .url(checksumUrl)
+                        .header("User-Agent", "Nova-Android-Updater")
+                        .build()
+                    client.newCall(checksumRequest).execute().use { checksumResponse ->
+                        if (!checksumResponse.isSuccessful) {
+                            throw IOException("Не удалось получить SHA-256 APK (HTTP ${checksumResponse.code}).")
+                        }
+                        val checksumBody = checksumResponse.body
+                            ?: throw IOException("GitHub вернул пустой SHA-256-файл.")
+                        if (checksumBody.contentLength() > 4096L) {
+                            throw IOException("Файл SHA-256 имеет недопустимый размер.")
+                        }
+                        parseSha256Checksum(checksumBody.string(), apkAsset.optString("name"))
+                    }
+                }
 
                 UpdateInfo(
                     tagName = tag,
@@ -263,7 +287,7 @@ object AutoUpdater {
                     throw IOException("Загрузка завершилась не полностью: получено $downloadedBytes из $expectedSize байт.")
                 }
                 val actualDigest = digest.digest().toHex()
-                if (info.sha256 != null && !actualDigest.equals(info.sha256, ignoreCase = true)) {
+                if (!actualDigest.equals(info.sha256, ignoreCase = true)) {
                     throw IOException("Контрольная сумма APK не совпала; файл удалён из соображений безопасности.")
                 }
                 verifyApk(context, temporaryFile, info.versionName)
@@ -457,5 +481,27 @@ object AutoUpdater {
 
     private fun ByteArray.toHex(): String = joinToString(separator = "") {
         String.format(Locale.ROOT, "%02x", it.toInt() and 0xff)
+    }
+
+    internal fun parseGitHubSha256Digest(value: String): String {
+        val digest = value.takeIf { it.startsWith("sha256:", ignoreCase = true) }
+            ?.substringAfter(':')
+            ?.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+            ?: throw IOException("GitHub не вернул корректный SHA-256 APK; обновление остановлено.")
+        return digest.lowercase(Locale.ROOT)
+    }
+
+    internal fun parseSha256Checksum(contents: String, expectedFileName: String): String {
+        val line = contents.lineSequence().firstOrNull { it.isNotBlank() }
+            ?: throw IOException("SHA-256-файл релиза пуст.")
+        val parts = line.trim().split(Regex("\\s+"), limit = 2)
+        val digest = parts.firstOrNull()?.takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+            ?: throw IOException("SHA-256-файл релиза имеет неверный формат.")
+        val namedFile = parts.getOrNull(1)?.trim()?.removePrefix("*")
+            ?: throw IOException("В SHA-256-файле отсутствует имя APK.")
+        if (namedFile != expectedFileName) {
+            throw IOException("Имя APK в SHA-256-файле не совпадает с загружаемым APK.")
+        }
+        return digest.lowercase(Locale.ROOT)
     }
 }

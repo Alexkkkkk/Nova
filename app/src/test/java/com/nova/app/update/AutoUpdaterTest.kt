@@ -30,4 +30,31 @@ class AutoUpdaterTest {
         assertEquals(0.5f, AutoUpdater.DownloadProgress(50, 100).fraction!!, 0.0001f)
         assertEquals(1.0f, AutoUpdater.DownloadProgress(125, 100).fraction!!, 0.0001f)
     }
+
+    @Test
+    fun parsesGitHubSha256AssetDigest() {
+        val digest = "aB".repeat(32)
+
+        assertEquals(digest.lowercase(), AutoUpdater.parseGitHubSha256Digest("sha256:$digest"))
+    }
+
+    @Test(expected = IOException::class)
+    fun rejectsMissingOrMalformedGitHubDigest() {
+        AutoUpdater.parseGitHubSha256Digest("sha256:not-a-hash")
+    }
+
+    @Test
+    fun parsesChecksumSidecarOnlyForExpectedApk() {
+        val digest = "cD".repeat(32)
+
+        assertEquals(
+            digest.lowercase(),
+            AutoUpdater.parseSha256Checksum("$digest  Nova-1.2.3.apk\n", "Nova-1.2.3.apk")
+        )
+    }
+
+    @Test(expected = IOException::class)
+    fun rejectsChecksumSidecarForDifferentApk() {
+        AutoUpdater.parseSha256Checksum("${"12".repeat(32)}  other.apk\n", "Nova-1.2.3.apk")
+    }
 }

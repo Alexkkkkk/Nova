@@ -21,6 +21,22 @@ target_link_libraries(nova_llamacpp PRIVATE ${NOVA_LOG_LIBRARY})
 
 message(STATUS "Nova: подключаю llama.cpp из ${NOVA_LLAMACPP_DIR}")
 
+# Keep the native build-info deterministic even when CI checks out this submodule
+# shallowly. The superproject gitlink is expected to point to this exact revision.
+set(NOVA_EXPECTED_LLAMA_COMMIT "46eb1742db6d2caec1bfa848c5702b1bdcc815e5")
+execute_process(
+    COMMAND git -C "${NOVA_LLAMACPP_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE NOVA_LLAMA_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE NOVA_LLAMA_GIT_RESULT
+)
+if(NOT NOVA_LLAMA_GIT_RESULT EQUAL 0 OR NOT NOVA_LLAMA_COMMIT STREQUAL NOVA_EXPECTED_LLAMA_COMMIT)
+    message(FATAL_ERROR
+        "Unexpected llama.cpp revision '${NOVA_LLAMA_COMMIT}'. Expected ${NOVA_EXPECTED_LLAMA_COMMIT}.")
+endif()
+set(LLAMA_BUILD_NUMBER 12604 CACHE STRING "Pinned Nova llama.cpp build number" FORCE)
+set(LLAMA_BUILD_COMMIT "46eb1742db" CACHE STRING "Pinned Nova llama.cpp commit" FORCE)
+
 # Отключаем лишнее, чтобы не собирать тесты, сервер и примеры на телефоне.
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)

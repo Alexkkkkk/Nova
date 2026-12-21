@@ -57,9 +57,12 @@ class LlamatikEngine {
 
     suspend fun load(modelPath: String, params: LoadParams = LoadParams()): Boolean =
         withContext(Dispatchers.IO) {
+            lastError = null
+            loaded = false
+            mtpActive = false
             // Параметры, влияющие на загрузку (contextLength, numThreads, useMmap,
             // flashAttention, batchSize), должны быть применены ДО initGenerateModel.
-            runCatching {
+            val configured = runCatching {
                 LlamaBridge.updateGenerateParams(
                     temperature = params.temperature,
                     maxTokens = params.maxTokens,
@@ -73,10 +76,18 @@ class LlamatikEngine {
                     batchSize = params.batchSize
                 )
             }
+            configured.onFailure {
+                lastError = "updateGenerateParams: ${describeFailure(it)}"
+            }
+            if (configured.isFailure) {
+                runCatching { LlamaBridge.shutdown() }
+                return@withContext false
+            }
 
             val init = runCatching { LlamaBridge.initGenerateModel(modelPath) }
             init.onFailure { lastError = "initGenerateModel: ${describeFailure(it)}" }
             val ok = init.getOrDefault(false)
+            if (!ok && lastError == null) lastError = "initGenerateModel вернул false"
             loaded = ok
 
             if (ok && params.enableMtp) {
