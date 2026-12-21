@@ -35,10 +35,20 @@ jobs:
               core.info(`auto-assign: PR #${pr.number} already has assignees — skip`);
               return;
             }
-            await github.rest.issues.addAssignees({
-              owner,
-              repo,
-              issue_number: pr.number,
-              assignees: [author],
-            });
-            core.info(`auto-assign: PR #${pr.number} assigned to ${author}`);
+            try {
+              await github.rest.issues.addAssignees({
+                owner,
+                repo,
+                issue_number: pr.number,
+                assignees: [author],
+              });
+              core.info(`auto-assign: PR #${pr.number} assigned to ${author}`);
+            } catch (error) {
+              // Repository policies may forbid self-assignment even with write scope.
+              // Assignment is optional and must never make an otherwise valid PR red.
+              if (error.status === 403 || error.status === 404) {
+                core.notice(`auto-assign: assignment unavailable (${error.status}); continuing`);
+                return;
+              }
+              throw error;
+            }
