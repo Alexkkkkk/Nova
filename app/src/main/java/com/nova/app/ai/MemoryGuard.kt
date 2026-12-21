@@ -36,14 +36,16 @@ object MemoryGuard {
     fun safeAvailableBytes(
         availableBytes: Long,
         lowMemory: Boolean = false,
-        thresholdBytes: Long = 0L
+        thresholdBytes: Long = 0L,
+        reservePercent: Long = INFERENCE_RESERVE_PERCENT
     ): Long {
         if (lowMemory || availableBytes <= 0L) return 0L
+        val boundedReservePercent = reservePercent.coerceIn(0L, 100L)
         // Делим до умножения, чтобы policy оставалась корректной для любых
         // Long-sized telemetry inputs, а не только для обычной RAM устройства.
         val percentageReserve =
-            (availableBytes / 100L) * INFERENCE_RESERVE_PERCENT +
-                (availableBytes % 100L) * INFERENCE_RESERVE_PERCENT / 100L
+            (availableBytes / 100L) * boundedReservePercent +
+                (availableBytes % 100L) * boundedReservePercent / 100L
         val reserve = max(percentageReserve, thresholdBytes.coerceAtLeast(0L))
         return (availableBytes - reserve).coerceAtLeast(0L)
     }
@@ -65,8 +67,14 @@ object MemoryGuard {
     fun decide(context: Context, spec: ModelSpec, contextTokens: Int): MemoryDecision {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+        val pressure = MemoryPressureState.current()
         return decide(
-            safeAvailableBytes(info.availMem, info.lowMemory, info.threshold),
+            safeAvailableBytes(
+                info.availMem,
+                info.lowMemory || pressure.rejectNewInference,
+                info.threshold,
+                pressure.reservePercent
+            ),
             budget(spec, contextTokens)
         )
     }
@@ -75,7 +83,13 @@ object MemoryGuard {
     fun fittingContext(context: Context, spec: ModelSpec, requested: Int): Int? {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        val safeAvailable = safeAvailableBytes(info.availMem, info.lowMemory, info.threshold)
+        val pressure = MemoryPressureState.current()
+        val safeAvailable = safeAvailableBytes(
+            info.availMem,
+            info.lowMemory || pressure.rejectNewInference,
+            info.threshold,
+            pressure.reservePercent
+        )
         val candidates = listOf(requested, 1024, 768, 512, 256, 128)
             .filter { it in 128..requested && it <= spec.contextLength }
             .distinct()

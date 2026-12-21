@@ -3,6 +3,7 @@ package com.nova.app
 import com.nova.app.ai.LlamaPromptTest
 import com.nova.app.ai.LocalAiEngineTest
 import com.nova.app.ai.MemoryGuardTest
+import com.nova.app.ai.MemoryPressurePolicyTest
 import com.nova.app.ai.ModelCatalogTest
 import com.nova.app.ai.OptimizationTest
 import com.nova.app.ai.PromptBudgetTest
@@ -23,6 +24,7 @@ import org.junit.runners.Suite
     LlamaPromptTest::class,
     LocalAiEngineTest::class,
     MemoryGuardTest::class,
+    MemoryPressurePolicyTest::class,
     ModelCatalogTest::class,
     OptimizationTest::class,
     PromptBudgetTest::class,
