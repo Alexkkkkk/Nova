@@ -2,6 +2,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
@@ -13,27 +14,61 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify release tag and tests
+    name: Verify release version and tests
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
       contents: read
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
+      should_release: ${{ steps.version.outputs.should_release }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Verify tag is on main and matches app version
+      - name: Determine release tag and avoid duplicate releases
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            VERSION="$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("app/build.gradle.kts").read_text()
+          match = re.search(r'versionName\\s*=\\s*"([^"]+)"', text)
+          if not match:
+              raise SystemExit("Could not read versionName from app/build.gradle.kts")
+          print(match.group(1))
+          PY
+          )"
+            TAG="v$VERSION"
+          fi
+          python3 scripts/check_release_version.py --tag "$TAG" --repo . --version-file app/build.gradle.kts
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists; skipping duplicate build."
+          else
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "A release for $TAG is missing; proceeding with build."
+          fi
+
+      - name: Verify commit is on main
         run: |
           git fetch origin main --no-tags
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
-            echo "::error::Release tags must point to a commit reachable from main."
+            echo "::error::Release commits must be reachable from main."
             exit 1
           }
-          python3 scripts/check_release_version.py --tag "$GITHUB_REF_NAME" --repo . --version-file app/build.gradle.kts
 
       - name: Set up Python 3.12
+        if: steps.version.outputs.should_release == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -43,35 +78,43 @@ jobs:
             training/requirements.txt
 
       - name: Install Python test dependencies
+        if: steps.version.outputs.should_release == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-test.txt
           python -m pip install --index-url https://download.pytorch.org/whl/cpu -r training/requirements.txt
 
       - name: Run Python tests
+        if: steps.version.outputs.should_release == 'true'
         run: python -m pytest -q
 
       - name: Check Python syntax
+        if: steps.version.outputs.should_release == 'true'
         run: python -m compileall -q training scripts
 
       - name: Set up JDK 17
+        if: steps.version.outputs.should_release == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Setup Gradle
+        if: steps.version.outputs.should_release == 'true'
         uses: gradle/actions/setup-gradle@v6
 
       - name: Grant execute permission for gradlew
+        if: steps.version.outputs.should_release == 'true'
         run: chmod +x gradlew
 
       - name: Run Android unit tests and lint
+        if: steps.version.outputs.should_release == 'true'
         run: ./gradlew --no-daemon testDebugUnitTest lint
 
   publish:
     name: Build and publish signed APK
     needs: verify
+    if: needs.verify.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -79,6 +122,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           submodules: recursive
 
       - name: Set up JDK 17
@@ -96,7 +140,7 @@ jobs:
       - name: Prepare bundled local GGUF model
         run: ./scripts/prepare_local_model.sh
 
-      # Secrets are only exposed to this step and the signed-build step; values are not written to GITHUB_ENV.
+      # Secrets are only exposed to signing steps; values are not written to GITHUB_ENV.
       - name: Decode and validate signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -124,9 +168,11 @@ jobs:
 
       - name: Prepare release APK and checksum
         id: apk
+        env:
+          TAG: ${{ needs.verify.outputs.release_tag }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           APK_NAME="Nova-${VERSION}.apk"
           CHECKSUM_NAME="${APK_NAME}.sha256"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
@@ -137,11 +183,13 @@ jobs:
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.verify.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             ${{ steps.apk.outputs.apk }}
             ${{ steps.apk.outputs.checksum }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.verify.outputs.release_tag, '-') }}
 
       - name: Remove signing keystore
         if: always()
