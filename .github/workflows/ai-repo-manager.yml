@@ -25,13 +25,13 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: nova-ai-\${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.id || inputs.issue_number }}
+  group: nova-ai-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.id || inputs.issue_number }}
   cancel-in-progress: true
 
 jobs:
   analyze:
     if: >-
-      \${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure') &&
+      ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure') &&
           (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -39,8 +39,8 @@ jobs:
       - name: Analyze repository work item with AI (advisory only)
         uses: actions/github-script@v9
         env:
-          NOVA_AI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
-          NOVA_AI_MODEL: \${{ vars.NOVA_AI_MODEL || 'gpt-4.1-mini' }}
+          NOVA_AI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NOVA_AI_MODEL: ${{ vars.NOVA_AI_MODEL || 'gpt-4.1-mini' }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -68,7 +68,7 @@ jobs:
                 owner, repo, pull_number: number,
                 headers: { accept: 'application/vnd.github.diff' },
               });
-              metadata.diff = String(diff).slice(0, 18000);
+              metadata.diff = String(diff.data ?? diff).slice(0, 18000);
               metadata.head_sha = payload.pull_request.head.sha;
               metadata.base = payload.pull_request.base.ref;
             } else if (event === 'workflow_run') {
