@@ -168,6 +168,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
     private val sendInProgress = AtomicBoolean(false)
+    /** Prevents a new chat request while a model file/runtime is being replaced or tested. */
+    private val modelMutationInProgress = AtomicBoolean(false)
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -237,34 +239,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
 
         if (preferred == null && settings.localModelPath != bundledPath) return
-        runCatching { localRuntime.initialize(spec) }
-            .onSuccess {
-                if (preferred != null) {
-                    settings.localModelPath = modelPath
-                    _localModelPath.value = modelPath
-                }
+        val primaryError = try {
+            localRuntime.initialize(spec)
+            null
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            error
+        }
+        if (primaryError == null) {
+            if (preferred != null) {
+                settings.localModelPath = modelPath
+                _localModelPath.value = modelPath
             }
-            .onFailure { firstError ->
-                android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${firstError.message}")
-                // Fallbacks are restricted to files already present locally: startup
-                // must not silently download 400–500 MB over a metered connection.
-                val fallbackCandidates = if (preferred == null) {
-                    compactCandidates
-                } else {
-                    compactCandidates.dropWhile { it.id != spec.id }.drop(1)
-                }
-                for (compact in fallbackCandidates) {
-                    val fallbackResult = runCatching { localRuntime.initialize(compact) }
-                    if (fallbackResult.isSuccess) {
-                        settings.localModelPath = manager.modelFile(compact).absolutePath
-                        break
-                    }
+        } else {
+            android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${primaryError.message}")
+            // Fallbacks are restricted to files already present locally: startup
+            // must not silently download 400–500 MB over a metered connection.
+            val fallbackCandidates = if (preferred == null) {
+                compactCandidates
+            } else {
+                compactCandidates.dropWhile { it.id != spec.id }.drop(1)
+            }
+            for (compact in fallbackCandidates) {
+                try {
+                    localRuntime.initialize(compact)
+                    settings.localModelPath = manager.modelFile(compact).absolutePath
+                    _localModelPath.value = settings.localModelPath
+                    break
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
                     android.util.Log.w(
                         "ChatViewModel",
-                        "Fallback ${compact.id} не поднялся: ${fallbackResult.exceptionOrNull()?.message}"
+                        "Fallback ${compact.id} не поднялся: ${error.message}"
                     )
                 }
             }
+        }
     }
 
     private suspend fun ensureBundledModel() {
@@ -326,50 +338,77 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Копирует модель во внутреннее хранилище приложения; исходный URI больше не нужен. */
     fun importLocalModel(uri: Uri) {
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
         viewModelScope.launch {
             try {
-                val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
-                val target = File(modelsDir, "user-imported.gguf")
-                val part = File(modelsDir, "user-imported.gguf.part")
-                // Never overwrite a file that may still be mmap-ed by llama.cpp.
-                closeLocalEngine()
-                localEngineFailedPath = null
-                localRuntime.close()
-                RuntimeDiagnostics.mark(getApplication(), "import:prepare", "closed active runtime before replacing model")
-                withContext(Dispatchers.IO) {
-                    part.delete()
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                        part.outputStream().use { output ->
-                            ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
-                        }
-                    } ?: error("Не удалось открыть выбранный файл")
-                    if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
-                    ModelFileIntegrity.replaceAtomically(part, target)
+                localRuntime.withModelReplacement {
+                    val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
+                    val target = File(modelsDir, "user-imported.gguf")
+                    val part = File(modelsDir, "user-imported.gguf.part")
+                    // The runtime lock guarantees no inference is using the mmap-ed file.
+                    closeLocalEngine()
+                    localEngineFailedPath = null
+                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "runtime quiesced before replacing model")
+                    withContext(Dispatchers.IO) {
+                        part.delete()
+                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                            part.outputStream().use { output ->
+                                ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
+                            }
+                        } ?: error("Не удалось открыть выбранный файл")
+                        if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
+                        ModelFileIntegrity.replaceAtomically(part, target)
+                    }
+                    settings.localModelPath = target.absolutePath
+                    _localModelPath.value = target.absolutePath
+                    RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
+                    _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
                 }
-                settings.localModelPath = target.absolutePath
-                _localModelPath.value = target.absolutePath
-                RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
-                _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
+                throw cancel
             } catch (error: Exception) {
                 File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
                 _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun clearLocalModel() {
-        closeLocalEngine()
-        localEngineFailedPath = null
-        localRuntime.close()
-        settings.localModelPath = ""
-        _localModelPath.value = ""
-        bundledModelChecked = false
-        _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
-        viewModelScope.launch { ensureBundledModel() }
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                localRuntime.withModelReplacement {
+                    closeLocalEngine()
+                    localEngineFailedPath = null
+                    settings.localModelPath = ""
+                    _localModelPath.value = ""
+                    bundledModelChecked = false
+                    _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+                    ensureBundledModel()
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _error.value = "Не удалось отключить модель: ${error.message ?: "ошибка"}"
+            } finally {
+                modelMutationInProgress.set(false)
+            }
+        }
     }
 
     fun applyMemorySaver() {
-        if (_optimizationState.value.running) return
+        if (_optimizationState.value.running || _busy.value ||
+            !modelMutationInProgress.compareAndSet(false, true)
+        ) return
         _optimizationState.value = OptimizationUiState(running = true)
         viewModelScope.launch {
             try {
@@ -386,17 +425,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     OptimizationUiState(error = "Профиль не применён. Проверьте состояние локального рантайма и диагностику.")
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (error: Throwable) {
                 _optimizationState.value = OptimizationUiState(
                     error = error.message ?: "Не удалось применить профиль памяти"
                 )
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun startLocalModel(spec: ModelSpec) {
+        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
+            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
+            return
+        }
         viewModelScope.launch {
-            runCatching {
+            try {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
                 val modelPath = if (spec.id == "qwen25-15b-q4km") {
@@ -406,24 +453,38 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 settings.localModelPath = modelPath
                 _localModelPath.value = settings.localModelPath
-            }.onFailure { error ->
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
                 _error.value = error.message ?: "Не удалось загрузить модель"
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
 
     fun runModelDiagnostics() {
-        if (diagnosticsJob?.isActive == true) return
+        if (diagnosticsJob?.isActive == true || _busy.value ||
+            !modelMutationInProgress.compareAndSet(false, true)
+        ) return
         diagnosticsJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 ModelDiagnosticsRunner(localRuntime).runAll(ModelCatalog.models) { progress ->
                     _modelDiagnostics.value = progress.toUiState()
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                _modelDiagnostics.value = _modelDiagnostics.value.copy(
+                    running = false,
+                    finishedMessage = "Диагностика остановлена пользователем"
+                )
+                throw cancel
             } catch (error: Throwable) {
                 _modelDiagnostics.value = _modelDiagnostics.value.copy(
                     running = false,
                     finishedMessage = "Диагностика остановлена: ${error.message ?: error.javaClass.simpleName}"
                 )
+            } finally {
+                modelMutationInProgress.set(false)
             }
         }
     }
@@ -437,7 +498,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 finishedMessage = "Диагностика остановлена пользователем"
             )
         }
-        localRuntime.close()
+        // ModelDiagnosticsRunner closes the native runtime in runOne's finally
+        // after cancellation has propagated through the active generation flow.
     }
 
     fun connectGitHub(token: String) {
@@ -552,7 +614,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runAgentCommand(content.removePrefix("/run").trim())
             return
         }
-        if (_busy.value || !sendInProgress.compareAndSet(false, true)) {
+        if (_busy.value || modelMutationInProgress.get() || !sendInProgress.compareAndSet(false, true)) {
             // Молчаливый return выглядел как зависшее приложение: нажатие «отправить»
             // не давало ни сообщения, ни индикатора, ни ошибки.
             _error.value = "Модель ещё генерирует предыдущий ответ — дождитесь его."
