@@ -111,7 +111,12 @@ class AgentExecutor(private val root: File) {
         for (arg in arguments) {
             require(arg.length <= MAX_ARGUMENT_CHARS) { "Аргумент слишком длинный." }
             // Prevent path traversal and absolute-path reads outside the workspace.
-            if (!arg.startsWith("-") && (arg.contains('/') || arg == "." || arg == "..")) {
+            if (arg.startsWith("-")) {
+                // Options such as grep --file=/absolute/path must not bypass path checks.
+                require(!arg.contains('/') && !arg.contains("..")) {
+                    "Пути в параметрах команд запрещены."
+                }
+            } else if (arg.contains('/') || arg == "." || arg == "..") {
                 require(!arg.startsWith("/") && arg.split('/').none { it == ".." }) {
                     "Доступ разрешён только к файлам внутри рабочей папки Nova."
                 }
