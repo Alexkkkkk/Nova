@@ -215,16 +215,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val compactCandidates = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
             .mapNotNull(ModelCatalog::byId)
             .filter(manager::isDownloaded)
-        val preferred = if (thermal.deviceProfile == "snapdragon-680") {
+        // Honor the exact compact model the user already selected, even if a Xiaomi
+        // firmware reports an unexpected SoC/board string and profile detection falls
+        // back to "generic". Previously that mismatch skipped native startup entirely.
+        val configuredCompact = compactCandidates.firstOrNull {
+            manager.modelFile(it).absolutePath == settings.localModelPath
+        }
+        val preferred = configuredCompact ?: if (thermal.deviceProfile == "snapdragon-680") {
             compactCandidates.firstOrNull()
         } else null
+        RuntimeDiagnostics.mark(
+            app,
+            "initialize:autostart-select",
+            "deviceProfile=${thermal.deviceProfile}; configuredCompact=${configuredCompact?.id ?: "none"}; selected=${preferred?.id ?: "bundled-or-skip"}; downloadedCompact=${compactCandidates.joinToString { it.id }}"
+        )
         val spec = preferred ?: bundledSpec
         val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
 
         if (preferred == null && settings.localModelPath != bundledPath) return
         runCatching { localRuntime.initialize(spec) }
             .onSuccess {
-                if (preferred != null) settings.localModelPath = modelPath
+                if (preferred != null) {
+                    settings.localModelPath = modelPath
+                    _localModelPath.value = modelPath
+                }
             }
             .onFailure { firstError ->
                 android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${firstError.message}")
