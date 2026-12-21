@@ -237,34 +237,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
 
         if (preferred == null && settings.localModelPath != bundledPath) return
-        runCatching { localRuntime.initialize(spec) }
-            .onSuccess {
-                if (preferred != null) {
-                    settings.localModelPath = modelPath
-                    _localModelPath.value = modelPath
-                }
+        val primaryError = try {
+            localRuntime.initialize(spec)
+            null
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            error
+        }
+        if (primaryError == null) {
+            if (preferred != null) {
+                settings.localModelPath = modelPath
+                _localModelPath.value = modelPath
             }
-            .onFailure { firstError ->
-                android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${firstError.message}")
-                // Fallbacks are restricted to files already present locally: startup
-                // must not silently download 400–500 MB over a metered connection.
-                val fallbackCandidates = if (preferred == null) {
-                    compactCandidates
-                } else {
-                    compactCandidates.dropWhile { it.id != spec.id }.drop(1)
-                }
-                for (compact in fallbackCandidates) {
-                    val fallbackResult = runCatching { localRuntime.initialize(compact) }
-                    if (fallbackResult.isSuccess) {
-                        settings.localModelPath = manager.modelFile(compact).absolutePath
-                        break
-                    }
+        } else {
+            android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${primaryError.message}")
+            // Fallbacks are restricted to files already present locally: startup
+            // must not silently download 400–500 MB over a metered connection.
+            val fallbackCandidates = if (preferred == null) {
+                compactCandidates
+            } else {
+                compactCandidates.dropWhile { it.id != spec.id }.drop(1)
+            }
+            for (compact in fallbackCandidates) {
+                try {
+                    localRuntime.initialize(compact)
+                    settings.localModelPath = manager.modelFile(compact).absolutePath
+                    _localModelPath.value = settings.localModelPath
+                    break
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
                     android.util.Log.w(
                         "ChatViewModel",
-                        "Fallback ${compact.id} не поднялся: ${fallbackResult.exceptionOrNull()?.message}"
+                        "Fallback ${compact.id} не поднялся: ${error.message}"
                     )
                 }
             }
+        }
     }
 
     private suspend fun ensureBundledModel() {
