@@ -157,6 +157,10 @@ class ModelDiagnosticsRunner(
         } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
             val stageName = if (firstChunkMs < 0) "generation" else "generation-completion"
             failure(spec, stageName, "тайм-аут: превышен лимит диагностики", started, loadMs, firstChunkMs, outputChars, ModelDiagnosticResult.Status.TIMEOUT)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            // A user cancellation must stop the whole diagnostics run, not be
+            // converted into a failed model result followed by more model loads.
+            throw cancel
         } catch (error: Throwable) {
             failure(spec, "runtime", rootCause(error), started, loadMs, firstChunkMs, outputChars)
         } finally {
