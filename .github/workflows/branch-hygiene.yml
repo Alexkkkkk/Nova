@@ -1,0 +1,140 @@
+name: Branch Hygiene
+
+on:
+  schedule:
+    - cron: "11 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: branch-hygiene
+  cancel-in-progress: false
+
+jobs:
+  audit-and-prune:
+    name: Audit branches and prune merged refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Audit branch state and delete only fully merged branches
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const base = 'main';
+            const branches = await github.paginate(github.rest.repos.listBranches, {
+              owner, repo, per_page: 100,
+            });
+            const openPulls = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100,
+            });
+            const openHeads = new Set(openPulls
+              .filter(pr => pr.head.repo?.full_name === `${owner}/${repo}`)
+              .map(pr => pr.head.ref));
+            const mergedPulls = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'closed', per_page: 100,
+            });
+            const mergedHeads = new Map(mergedPulls
+              .filter(pr => pr.merged_at && pr.base.ref === base &&
+                pr.head.repo?.full_name === `${owner}/${repo}`)
+              .map(pr => [pr.head.ref, pr.head.sha]));
+
+            const deleted = [];
+            const retained = [];
+
+            for (const branch of branches) {
+              const name = branch.name;
+              if (name === base || name.startsWith('release/') || branch.protected || openHeads.has(name)) {
+                continue;
+              }
+
+              // Squash-merged PR branches are not ancestors of main. They are safe
+              // to remove only when the branch tip is still exactly the merged PR tip.
+              if (mergedHeads.get(name) === branch.commit.sha) {
+                try {
+                  await github.rest.git.deleteRef({ owner, repo, ref: `heads/${name}` });
+                  deleted.push(name);
+                  continue;
+                } catch (error) {
+                  core.warning(`Could not delete squash-merged branch ${name}: ${error.message}`);
+                  retained.push({ name, reason: 'merged PR branch deletion failed' });
+                  continue;
+                }
+              }
+
+              let comparison;
+              try {
+                comparison = (await github.rest.repos.compareCommits({
+                  owner, repo, base, head: name,
+                })).data;
+              } catch (error) {
+                core.warning(`Could not compare ${name}; retaining it: ${error.message}`);
+                retained.push({ name, reason: 'comparison failed' });
+                continue;
+              }
+
+              // Delete only when the branch has zero commits not already in main.
+              // Diverged, stale, and unmerged work is always retained for review.
+              if (comparison.ahead_by === 0 &&
+                  ['behind', 'identical'].includes(comparison.status)) {
+                try {
+                  await github.rest.git.deleteRef({
+                    owner, repo, ref: `heads/${name}`,
+                  });
+                  deleted.push(name);
+                } catch (error) {
+                  core.warning(`Could not delete merged branch ${name}: ${error.message}`);
+                  retained.push({ name, reason: 'delete failed' });
+                }
+              } else {
+                retained.push({
+                  name,
+                  ahead: comparison.ahead_by,
+                  behind: comparison.behind_by,
+                  status: comparison.status,
+                });
+              }
+            }
+
+            core.summary
+              .addHeading('Branch hygiene results')
+              .addRaw(`Deleted fully merged branches: ${deleted.length}\n\n`)
+              .addList(deleted.length ? deleted : ['None'])
+              .addRaw(`\nRetained branches with unmerged work: ${retained.length}\n\n`)
+              .addList(retained.map(item =>
+                typeof item === 'string' ? item :
+                `${item.name}: ${item.reason || `${item.ahead} ahead / ${item.behind} behind (${item.status})`}`
+              ))
+              .write();
+
+            if (retained.length) {
+              const title = '[automation] Branches need review';
+              const existing = await github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: 'open', per_page: 100,
+              });
+              const body = [
+                'Weekly branch hygiene found branches that are not fully merged into `main`.',
+                'They were **not deleted** because they contain commits not present in `main`, or their state could not be verified.',
+                '',
+                ...retained.map(item => typeof item === 'string'
+                  ? `- ${item}`
+                  : `- \`${item.name}\`: ${item.reason || `${item.ahead} ahead, ${item.behind} behind (${item.status})`}`),
+                '',
+                `Fully merged branches safely deleted in this run: ${deleted.length ? deleted.map(name => `\`${name}\``).join(', ') : 'none'}.`,
+                '',
+                'Review each retained branch and open a PR, rebase it, or close it when its work is no longer needed.',
+              ].join('\n');
+              const issue = existing.find(item => item.title === title);
+              if (issue) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number,
+                  body: `Updated by branch hygiene run ${context.runId}.\n\n${body}`,
+                });
+              } else {
+                await github.rest.issues.create({ owner, repo, title, body });
+              }
+            }

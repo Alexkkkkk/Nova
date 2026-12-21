@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 272,
+  "dialogues": 278,
   "sources": [
     {
       "source": "README.md",
@@ -18,8 +18,8 @@
     },
     {
       "source": "CONTRIBUTING.md",
-      "sha256": "d3af73141bcaece53c3e2ebd809da908cd29f3bb9894b41badaf937cef2355b2",
-      "chars": 3838
+      "sha256": "060e1a85e33bbd9ba52170b0d60966df8c0d9dee44bffce78d758000d0ba4899",
+      "chars": 3999
     },
     {
       "source": "SECURITY.md",
@@ -35,6 +35,11 @@
       "source": "ai-local/README.md",
       "sha256": "5c6c9ee3dffc3a157b94f59b25d37b41e9c959def21bf7d735fef454a9d7177e",
       "chars": 1670
+    },
+    {
+      "source": "docs/AI_REPO_MANAGER.md",
+      "sha256": "bbc049eef83e6dc355bcba43d0af41ece0b07e7680ef88a9c2b5346f6bfe8659",
+      "chars": 2299
     },
     {
       "source": "docs/ai-memory-quality-research.md",

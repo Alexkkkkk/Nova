@@ -17,9 +17,10 @@ jobs:
   automerge:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
+    # Only Dependabot PRs are eligible. Human-authored PRs always require review.
+    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - name: Wait for Python and Android CI on this exact commit
+      - name: Wait for all required checks on this exact Dependabot commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -39,11 +40,11 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build")]
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze Python")]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
-              | ($required | length == 3)
+              | ($required | length == 5)
                 and all($required[]; .status == "completed" and .conclusion == "success")
             ' <<<"$checks" >/dev/null; then
               break
@@ -52,7 +53,7 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build")
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze Python")
               ]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)

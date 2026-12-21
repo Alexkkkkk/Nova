@@ -1,0 +1,66 @@
+name: Automatic CI Failure Triage
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - CodeQL Security Analysis
+      - Dependency Vulnerability Audit
+      - Release
+      - Train (Nova model, live sync)
+      - Screenshot
+      - Stale Issues and PRs
+      - Branch Hygiene
+      - PR auto-merge after CI
+      - Pull Request Labeler
+      - Auto-assign PR author
+    types: [completed]
+
+permissions:
+  actions: read
+  issues: write
+
+concurrency:
+  group: failure-triage-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open one diagnostic issue per failed run
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+            const title = `[automation] ${run.name} failed (run ${run.id})`;
+
+            const existing = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'all',
+              per_page: 100,
+            });
+            if (existing.data.some(issue => issue.title === title)) {
+              core.info(`Issue already exists for workflow run ${run.id}`);
+              return;
+            }
+
+            const body = [
+              'This issue was created automatically after a GitHub Actions workflow failed.',
+              '',
+              `- **Workflow:** ${run.name}`,
+              `- **Run:** ${run.html_url}`,
+              `- **Run ID:** ${run.id}`,
+              `- **Branch:** ${run.head_branch || 'unknown'}`,
+              `- **Commit:** ${run.head_sha || 'unknown'}`,
+              `- **Event:** ${run.event || 'unknown'}`,
+              '',
+              'Inspect the first failing step and attach the fix to this issue.',
+              'This notification is not proof that the failure is a product bug.',
+            ].join('\n');
+
+            await github.rest.issues.create({ owner, repo, title, body });
