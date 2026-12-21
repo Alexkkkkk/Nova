@@ -39,7 +39,7 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Review dependency changes" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")]
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
@@ -52,7 +52,7 @@ jobs:
             if jq -e '
               [.check_runs[]
                | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Review dependency changes" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")
+               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze (java-kotlin)" or .name == "Analyze (python)")
               ]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
