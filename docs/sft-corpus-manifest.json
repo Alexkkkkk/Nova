@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 272,
+  "dialogues": 278,
   "sources": [
     {
       "source": "README.md",
@@ -35,6 +35,11 @@
       "source": "ai-local/README.md",
       "sha256": "5c6c9ee3dffc3a157b94f59b25d37b41e9c959def21bf7d735fef454a9d7177e",
       "chars": 1670
+    },
+    {
+      "source": "docs/AI_REPO_MANAGER.md",
+      "sha256": "bbc049eef83e6dc355bcba43d0af41ece0b07e7680ef88a9c2b5346f6bfe8659",
+      "chars": 2299
     },
     {
       "source": "docs/ai-memory-quality-research.md",
