@@ -48,7 +48,11 @@ jobs:
             const payload = context.payload;
             const token = process.env.NOVA_AI_API_KEY;
             if (!token) {
-              core.notice('AI analysis skipped: configure the OPENAI_API_KEY Actions secret to enable it.');
+              core.warning('AI analysis was not executed: OPENAI_API_KEY is not configured. Add it under Settings → Secrets and variables → Actions.');
+              await core.summary
+                .addHeading('AI analysis not executed')
+                .addRaw('The OPENAI_API_KEY Actions secret is missing. No issue, PR, or CI content was sent to an AI provider. Configure the secret to enable AI analysis.\n')
+                .write();
               return;
             }
 
@@ -84,6 +88,17 @@ jobs:
               metadata.run_url = run.html_url;
               metadata.conclusion = run.conclusion;
               metadata.head_sha = run.head_sha;
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                owner, repo, run_id: run.id, per_page: 100,
+              });
+              metadata.failed_jobs = jobs
+                .filter(job => job.conclusion === 'failure')
+                .map(job => ({
+                  name: job.name,
+                  steps: (job.steps || [])
+                    .filter(step => step.conclusion === 'failure')
+                    .map(step => ({ name: step.name, conclusion: step.conclusion })),
+                }));
             } else {
               number = Number(context.payload.inputs?.issue_number);
               if (!number) throw new Error('A valid issue_number input is required.');
