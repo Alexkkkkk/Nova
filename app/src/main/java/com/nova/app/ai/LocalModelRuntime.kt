@@ -77,6 +77,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
 
+    /**
+     * Serializes a model-file replacement with initialization and inference.
+     * The caller may safely close/unlink a model only while this block holds the
+     * same operation lock used by generation.
+     */
+    suspend fun <T> withModelReplacement(block: suspend () -> T): T =
+        operationMutex.withLock {
+            loadMutex.withLock { close() }
+            block()
+        }
+
     suspend fun initialize(spec: ModelSpec, profile: InferenceProfile? = null) = operationMutex.withLock {
         val operationId = operationIds.incrementAndGet()
         RuntimeDiagnostics.mark(
@@ -90,12 +101,14 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(context, "initialize:reused", "operation=$operationId; requested model is already ready", spec.fileName)
             return@withLock
         }
+        // Switching models must retire the previous JNI fallback as well as the
+        // UnifiedEngine backend. Otherwise generate() keeps preferring the stale
+        // fallbackEngine even after a new Llamatik/LiteRT model loads successfully.
+        fallbackEngine?.close()
+        fallbackEngine = null
+        current = null
         withContext(Dispatchers.IO) {
         try {
-            if (profile != null) {
-                fallbackEngine?.close()
-                fallbackEngine = null
-            }
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
@@ -125,16 +138,26 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
             RuntimeDiagnostics.mark(context, "initialize:llamatik-load", "opening native model", file.absolutePath, safeContext)
-            val ok = runCatching { engine.loadFile(
-                file.absolutePath,
-                spec.toLocalSpec(),
-                useGpu = false,
-                contextTokensOverride = safeContext,
-                threadsOverride = profile?.threads ?: thermal.threads,
-                maxTokensOverride = thermal.maxTokens,
-                batchSizeOverride = profile?.batch ?: thermal.batchSize
-            ) }.getOrElse {
-                RuntimeDiagnostics.mark(context, "initialize:llamatik-exception", it.message ?: it.javaClass.simpleName, file.absolutePath, safeContext)
+            val ok = try {
+                engine.loadFile(
+                    file.absolutePath,
+                    spec.toLocalSpec(),
+                    useGpu = false,
+                    contextTokensOverride = safeContext,
+                    threadsOverride = profile?.threads ?: thermal.threads,
+                    maxTokensOverride = thermal.maxTokens,
+                    batchSizeOverride = profile?.batch ?: thermal.batchSize
+                )
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                RuntimeDiagnostics.mark(
+                    context,
+                    "initialize:llamatik-exception",
+                    error.message ?: error.javaClass.simpleName,
+                    file.absolutePath,
+                    safeContext
+                )
                 false
             }
             if (!ok) {
