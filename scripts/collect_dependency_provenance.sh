@@ -60,16 +60,25 @@ gradle.projectsEvaluated {
             if (output == null || output.trim().isEmpty()) {
                 throw new GradleException("LLAMATIK_PROVENANCE_OUT is not set")
             }
+            if (!file.name.toLowerCase().endsWith(".aar")) {
+                throw new GradleException("Expected the Android AAR variant for com.llamatik:core:2.6.0, got: ${file.name}")
+            }
             def target = new File(output)
             target.parentFile.mkdirs()
             target.text =
-                "Coordinate: com.llamatik:core:2.6.0\n" +
+                "Declared component: com.llamatik:core:2.6.0\n" +
                 "Configuration: :app:debugRuntimeClasspath\n" +
-                "Resolved artifact: ${file.name}\n" +
+                "Resolved artifact id: ${artifact.id.displayName}\n" +
+                "Selected variant: ${artifact.variant.displayName}\n" +
+                "Resolved Android artifact: ${file.name}\n" +
                 "Artifact size: ${file.length()} bytes\n" +
                 "SHA-256: ${checksum}\n" +
-                "Meaning: checksum of the exact file resolved by this Gradle configuration; " +
-                "not upstream build attestation.\n"
+                "Upstream source tag: https://github.com/llamatik/Llamatik/tree/v2.6.0\n" +
+                "Upstream tag commit: 3d2e27ba77b1ef049a7aeb5efe7872cf6d61a8b7\n" +
+                "Upstream llama.cpp gitlink: 171527522610996f5f0acf12334e185156ca8f44\n" +
+                "Upstream release workflow: .github/workflows/publish-mavencentral.yml at v2.6.0\n" +
+                "Meaning: checksum of the exact Android AAR resolved by this Gradle variant; " +
+                "the upstream release workflow is source evidence, not a signed source-to-binary attestation.\n"
             println("Resolved Llamatik artifact checksum written to ${target}")
         }
     }
@@ -107,8 +116,16 @@ fi
   echo "## Resolved Android runtime dependency graph"
   cat "$OUT_DIR/gradle-dependency-graph.txt"
   echo
-  echo "## Exact Llamatik artifact checksum"
+  echo "## Exact Llamatik Android artifact checksum and upstream source reference"
   cat "$OUT_DIR/llamatik-artifact.txt"
+  echo
+  echo "## Upstream Llamatik release build path"
+  echo "Release: https://github.com/llamatik/Llamatik/releases/tag/v2.6.0"
+  echo "Source tag commit: 3d2e27ba77b1ef049a7aeb5efe7872cf6d61a8b7"
+  echo "llama.cpp submodule commit: 171527522610996f5f0acf12334e185156ca8f44"
+  echo "Release workflow: https://github.com/llamatik/Llamatik/blob/v2.6.0/.github/workflows/publish-mavencentral.yml"
+  echo "The workflow checks out the release tag with recursive submodules, runs :core:assembleRelease, and publishes to Sonatype using the configured signing key."
+  echo "No upstream SLSA/in-toto attestation or published source-to-AAR digest was found in the release workflow; do not claim byte-for-byte source-to-binary verification."
   echo
   if [[ -f "$OUT_DIR/verification-metadata.xml" ]]; then
     echo "## SHA-256 of existing Gradle verification metadata"
