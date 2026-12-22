@@ -51,9 +51,10 @@ These are test candidates, not claimed optimal values:
 | 4 | 8 | 256 | 128 | 1024 |
 | 4 | 4 | 128 | 128 | 512 |
 
-The current JNI interface still uses one thread count for both decode and batch processing.
-Therefore, until the separate-thread JNI/API change lands, set decode and prefill threads
-to the same value and mark the other value as `not_supported` in the report.
+The JNI profile now carries independent `threads` (decode) and `prefillThreads` values;
+`prefillThreads` is applied to llama.cpp's `n_threads_batch`. The Llamatik backend remains
+controlled by its own single `numThreads` setting and must report that limitation rather
+than implying the two values are independently applied there.
 
 ## Metrics and definitions
 
