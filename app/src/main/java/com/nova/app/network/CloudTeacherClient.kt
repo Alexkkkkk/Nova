@@ -108,7 +108,7 @@ class CloudTeacherClient(
             .build()
     }
 
-    private fun geminiRequest(
+    internal fun geminiRequest(
         provider: CloudTeacherProvider,
         key: String,
         messages: List<TeacherMessage>,
@@ -128,9 +128,11 @@ class CloudTeacherClient(
         if (system.isNotBlank()) {
             payload.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         }
-        val url = "${provider.endpoint}/models/${model}:generateContent?key=${java.net.URLEncoder.encode(key.trim(), "UTF-8")}"
+        val url = "${provider.endpoint}/models/${model}:generateContent"
         return Request.Builder()
             .url(url)
+            // Keep credentials out of URLs, which are commonly copied into proxy/access logs.
+            .header("x-goog-api-key", key.trim())
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(JSON))
             .build()
