@@ -54,7 +54,7 @@ class LlamatikEngine {
 
     /** True when the last chat turn used Llamatik's prefix-matching KV continuation API. */
     @Volatile
-    var lastGenerationUsedKvReuse: Boolean = false
+    var lastGenerationUsedKvContinuationApi: Boolean = false
         private set
 
     /** Причина последней неудачной загрузки — для точного сообщения в UI. */
@@ -162,7 +162,7 @@ class LlamatikEngine {
         val worker = launch(Dispatchers.IO) {
             try {
                 if (prompt != null) {
-                    lastGenerationUsedKvReuse = true
+                    lastGenerationUsedKvContinuationApi = true
                     LlamaBridge.generateContinueStream(prompt, object : GenStream {
                         override fun onDelta(text: String) {
                             if (text.isNotEmpty()) trySend(text)
@@ -171,7 +171,7 @@ class LlamatikEngine {
                         override fun onError(message: String) = close(IllegalStateException(message))
                     })
                 } else {
-                    lastGenerationUsedKvReuse = false
+                    lastGenerationUsedKvContinuationApi = false
                     val last = history.lastOrNull { it.first == "user" }?.second.orEmpty()
                     val context = history.dropLast(1)
                         .filter { it.second.isNotBlank() && it.first != "system" }
@@ -186,7 +186,7 @@ class LlamatikEngine {
                     )
                 }
             } catch (error: Throwable) {
-                lastGenerationUsedKvReuse = false
+                lastGenerationUsedKvContinuationApi = false
                 close(error)
             }
         }
@@ -206,7 +206,7 @@ class LlamatikEngine {
         if (mtpActive) runCatching { LlamaBridge.shutdownMtp() }
         mtpActive = false
         loaded = false
-        lastGenerationUsedKvReuse = false
+        lastGenerationUsedKvContinuationApi = false
         runCatching { LlamaBridge.shutdown() }
     }
 
