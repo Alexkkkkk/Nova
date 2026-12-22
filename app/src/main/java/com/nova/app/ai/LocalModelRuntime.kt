@@ -241,8 +241,22 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 safeContext
             )
         } catch (t: Throwable) {
-            RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, current?.fileName ?: spec.fileName)
-            _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
+            val activeModel = current
+            if (activeModel != null && isReady()) {
+                // A failed memory preflight does not invalidate the already
+                // loaded native runtime. Keep state/snapshot consistent with
+                // the engine that generate() will continue to use.
+                RuntimeDiagnostics.mark(
+                    context,
+                    "initialize:retained",
+                    "replacement initialization failed; previous runtime remains ready: ${t.message ?: t.javaClass.simpleName}",
+                    activeModel.fileName
+                )
+                _state.value = LocalAiState.Ready(activeModel)
+            } else {
+                RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, spec.fileName)
+                _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
+            }
             throw t
         }
         }
