@@ -33,6 +33,9 @@ class UnifiedEngine(
             else -> null
         }
 
+    /** GPU→CPU fallback reason for diagnostics; null when the requested backend stayed active. */
+    val backendFallbackReason: String? get() = litert?.fallbackReason
+
     val mtpEnabled: Boolean get() = llamatik?.mtpEnabled == true
 
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
