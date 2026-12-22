@@ -9,8 +9,13 @@
     "user",
     "assistant"
   ],
-  "dialogues": 294,
+  "dialogues": 302,
   "sources": [
+    {
+      "source": "docs/LOCAL_INFERENCE_BENCHMARK.md",
+      "sha256": "ba7847dad977867fe150818c341c0b5b34862b0cbfaf85c6f4a6143396cf87a9",
+      "chars": 3131
+    },
     {
       "source": "README.md",
       "sha256": "56af4e1d4a54989282837a9e64868ad234089eff3b6911daf76c545b9f0c9b27",
