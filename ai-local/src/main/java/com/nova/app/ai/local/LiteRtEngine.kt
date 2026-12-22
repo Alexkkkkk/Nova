@@ -21,14 +21,14 @@ import java.io.Closeable
 /**
  * Движок на LiteRT-LM (.litertlm, GPU/NPU).
  *
- * Сигнатуры сверены с байткодом litertlm-android:0.20.1, а не с документацией:
+ * Сигнатуры сверены с upstream LiteRT-LM v0.21.0:
  *  - EngineConfig(modelPath, backend, ...)             — cacheDir опционален;
  *  - Engine(config).initialize();
  *  - Engine.createConversation(ConversationConfig(systemInstruction = Contents.of(...)));
- *  - Conversation.sendMessageAsync(String, MessageCallback) — колбэки onMessage/onDone/onError;
+ *  - Conversation.sendMessageStream(String, MessageCallback) — колбэки onMessage/onDone/onError;
  *  - Conversation.renderMessageIntoString(Message, Map)     — текст сообщения;
  *  - Conversation.cancelProcess() / close().
- * Метода sendMessageStream в этой версии нет: стриминг идёт через MessageCallback.
+ * sendMessageAsync в upstream 0.21.0 deprecated; используем sendMessageStream.
  */
 class LiteRtEngine(
     private val systemInstruction: String = "Ты — Nova, локальный ассистент. Отвечай кратко и по делу."
@@ -86,7 +86,7 @@ class LiteRtEngine(
         }
 
         var emitted = 0
-        active.sendMessageAsync(
+        active.sendMessageStream(
             prompt,
             object : MessageCallback {
                 override fun onMessage(message: Message) {
