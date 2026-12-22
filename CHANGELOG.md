@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Dependency provenance and backend synchronization
+
+- Capture the SHA-256 of the exact Llamatik `core:2.6.0` AAR resolved by the CI build; clearly distinguish artifact integrity from upstream source-to-binary attestation.
+- Preserve and restore Gradle verification metadata while collecting provenance, so evidence collection does not silently change the repository's dependency-verification policy.
+- Synchronize LiteRT-LM documentation with the pinned `0.21.0` artifact and use its non-deprecated `sendMessageStream` callback API.
+- Correct the `ai-local` module documentation to reflect that the module is already included by the app; synchronize the README version badge with `0.8.25`.
+
 ### Local model and updater integrity
 
 - Verify the bundled GGUF's exact size and SHA-256 at build time and again before
