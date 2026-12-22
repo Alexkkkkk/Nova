@@ -28,11 +28,12 @@ kotlin {
 
 dependencies {
     // Llamatik: Kotlin API к llama.cpp (streaming, KV-cache сессии, MTP).
-    // Версия сверена с Maven Central: com/llamatik/core -> latest 2.6.0.
+    // Maven coordinate зафиксирован явно; SHA-256 реально разрешённого AAR
+    // собирается CI в dependency-provenance artifact.
     implementation("com.llamatik:core:2.6.0")
 
-    // LiteRT-LM: GPU/NPU бэкенды. Живёт в репозитории Google Maven (google()),
-    // в Maven Central артефакта нет. latest на dl.google.com: 0.20.1.
+    // LiteRT-LM: GPU/NPU бэкенды из Google Maven. Версия 0.21.0 — фактический
+    // pin проекта; не называем её latest без отдельной проверки upstream.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
