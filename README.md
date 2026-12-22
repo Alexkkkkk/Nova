@@ -41,7 +41,7 @@ Nova — Android-приложение на Kotlin и Jetpack Compose для ло
 | LiteRT-LM | Для совместимой модели используется backend LiteRT-LM. |
 | Нативные backend не запустились | Доступен `LocalAiEngine` — фиксированные правила и шаблоны, не полноценная языковая модель. |
 
-Сабмодуль JNI зафиксирован на upstream llama.cpp `b12604`, commit [`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`](https://github.com/ggml-org/llama.cpp/commit/46eb1742db6d2caec1bfa848c5702b1bdcc815e5). Этот pin не определяет внутреннюю версию llama.cpp в отдельной Maven-зависимости Llamatik. Подробности о backend, pin и проверенных advisories — в [docs/llamacpp-engine.md](docs/llamacpp-engine.md).
+Сабмодуль JNI зафиксирован на upstream llama.cpp `b12604`, commit [`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`](https://github.com/ggml-org/llama.cpp/commit/46eb1742db6d2caec1bfa848c5702b1bdcc815e5). Это pin только для JNI fallback Nova. Отдельная Maven-зависимость `com.llamatik:core:2.6.0` использует в upstream-теге Llamatik [`v2.6.0`](https://github.com/ferranpons/llamatik/tree/v2.6.0) `llama.cpp v1.1.0`, зафиксированный там commit [`171527522610996f5f0acf12334e185156ca8f44`](https://github.com/ggml-org/llama.cpp/commit/171527522610996f5f0acf12334e185156ca8f44). Это подтверждает версию исходников Llamatik, но само по себе не является побайтной аттестацией опубликованного Maven AAR. Не следует подменять этот pin номером `b9574`: он не подтверждён для используемого Nova артефакта. Подробности о backend, pin и проверенных advisories — в [docs/llamacpp-engine.md](docs/llamacpp-engine.md).
 
 ### Модели и безопасность файлов
 
@@ -142,7 +142,7 @@ Nova is a native Android app for on-device AI chat, built with Kotlin and Jetpac
 - Optional GitHub file publishing requires an in-app confirmation. APK updates are checked for SHA-256, version and signer.
 - If native inference is unavailable, `LocalAiEngine` can provide a deterministic rule-based fallback. It is not a language model.
 
-GGUF inference tries Llamatik first and then Nova's JNI adapter. Nova's llama.cpp submodule is pinned to upstream `b12604` (`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`); this does not identify the separate native library packaged by Llamatik. See [docs/llamacpp-engine.md](docs/llamacpp-engine.md) for backend and security details.
+GGUF inference tries Llamatik first and then Nova's JNI adapter. Nova's JNI submodule is pinned to upstream llama.cpp `b12604` (`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`). The separate Maven dependency `com.llamatik:core:2.6.0` points, in upstream Llamatik tag [`v2.6.0`](https://github.com/ferranpons/llamatik/tree/v2.6.0), to llama.cpp `v1.1.0` at commit [`171527522610996f5f0acf12334e185156ca8f44`](https://github.com/ggml-org/llama.cpp/commit/171527522610996f5f0acf12334e185156ca8f44). This documents upstream source provenance, not a byte-for-byte attestation of the published Maven AAR; do not report `b9574` as the version of Nova's resolved artifact. See [docs/llamacpp-engine.md](docs/llamacpp-engine.md) for backend and security details.
 
 ### Build
 
