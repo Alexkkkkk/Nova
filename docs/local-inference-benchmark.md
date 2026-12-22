@@ -6,7 +6,7 @@ Do not publish speedup percentages from emulator runs or estimated text-token co
 ## What changed in this branch
 
 - JNI prompt prefill is submitted in chunks no larger than the configured logical batch.
-  llama.cpp's context memory tracker maintains token positions between sequential chunks.
+  Each chunk now carries explicit token positions, sequence ID 0, and a logits flag only on the final prompt token; chunk size is bounded by both n_batch and n_ubatch.
 - Recreating a JNI context through `nativeApplyProfile()` restores the session's K/V cache types.
 - LiteRT-LM now attempts its GPU backend for `.litertlm` models. `LiteRtEngine` falls back to CPU if GPU initialization fails.
 - GGUF/Llamatik and the JNI llama.cpp fallback remain separate from the LiteRT GPU route.
