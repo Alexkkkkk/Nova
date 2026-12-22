@@ -300,6 +300,16 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     params.n_ubatch = static_cast<uint32_t>(std::min(micro_batch, batch));
     params.n_threads = threads;
     params.n_threads_batch = threads;
+    // Rebuilding a context must preserve the KV types selected by
+    // nativeApplyKvCache(); otherwise applying a CPU/batch profile silently
+    // changes the cache back to llama.cpp defaults.
+    const auto cache_type = [](const std::string& value) {
+        if (value == "q8_0") return GGML_TYPE_Q8_0;
+        if (value == "q4_0") return GGML_TYPE_Q4_0;
+        return GGML_TYPE_F16;
+    };
+    params.type_k = cache_type(session->cache_type_k);
+    params.type_v = cache_type(session->cache_type_v);
     params.flash_attn_type = flash_attention ? LLAMA_FLASH_ATTN_TYPE_ENABLED
                                              : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -476,27 +486,54 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     std::string output;
     output.reserve(static_cast<size_t>(max_tokens) * 4);
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     const auto prefill_started = std::chrono::steady_clock::now();
-    int decoded = 0;
-    while (decoded < generation_limit && !session->cancel_generation.load()) {
-        const int decode_status = llama_decode(session->ctx, batch);
+    // llama_decode() accepts at most n_batch logical tokens. Split long prompts
+    // into sequential slices; llama_batch_get_one() leaves positions to the
+    // context memory tracker, so positions continue across these chunks.
+    const int prefill_chunk_size = std::max(
+        1, std::min(session->batch_size, context_size));
+    for (int offset = 0; offset < n_prompt; offset += prefill_chunk_size) {
+        if (session->cancel_generation.load()) break;
+        const int count = std::min(prefill_chunk_size, n_prompt - offset);
+        llama_batch prefill_batch = llama_batch_get_one(
+            tokens.data() + offset, static_cast<int32_t>(count));
+        const int decode_status = llama_decode(session->ctx, prefill_batch);
         if (decode_status != 0) {
             llama_sampler_free(sampler);
-            const std::string message = "LlamaCppEngine: llama_decode завершился с кодом " +
-                std::to_string(decode_status) + " на шаге " + std::to_string(decoded) +
-                " (prompt_tokens=" + std::to_string(n_prompt) +
+            const std::string message = "LlamaCppEngine: prefill llama_decode завершился с кодом " +
+                std::to_string(decode_status) + " (offset=" + std::to_string(offset) +
+                ", chunk_tokens=" + std::to_string(count) +
+                ", prompt_tokens=" + std::to_string(n_prompt) +
+                ", n_batch=" + std::to_string(prefill_chunk_size) +
                 ", n_ctx=" + std::to_string(context_size) + ")";
             NOVA_LOGW("%s", message.c_str());
             throw_illegal_state(env, message.c_str());
             return nullptr;
         }
+    }
+    const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - prefill_started).count();
+    NOVA_LOGW("prefill complete: prompt_tokens=%d, chunk=%d, ms=%lld, threads=%d",
+              n_prompt, prefill_chunk_size, static_cast<long long>(prefill_ms), session->threads);
 
-        if (decoded == 0) {
-            const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - prefill_started).count();
-            NOVA_LOGW("prefill complete: prompt_tokens=%d, batch=%d, ms=%lld, threads=%d",
-                      n_prompt, session->batch_size, static_cast<long long>(prefill_ms), session->threads);
+    // Prefill has already produced logits for the final prompt token. Sample
+    // first; after each sampled token, decode that token before sampling again.
+    llama_batch decode_batch{};
+    bool has_pending_token = false;
+    int decoded = 0;
+    while (decoded < generation_limit && !session->cancel_generation.load()) {
+        if (has_pending_token) {
+            const int decode_status = llama_decode(session->ctx, decode_batch);
+            if (decode_status != 0) {
+                llama_sampler_free(sampler);
+                const std::string message = "LlamaCppEngine: decode завершился с кодом " +
+                    std::to_string(decode_status) + " на шаге " + std::to_string(decoded) +
+                    " (prompt_tokens=" + std::to_string(n_prompt) +
+                    ", n_ctx=" + std::to_string(context_size) + ")";
+                NOVA_LOGW("%s", message.c_str());
+                throw_illegal_state(env, message.c_str());
+                return nullptr;
+            }
         }
 
         llama_token id = llama_sampler_sample(sampler, session->ctx, -1);
@@ -519,7 +556,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             }
         }
 
-        batch = llama_batch_get_one(&id, 1);
+        decode_batch = llama_batch_get_one(&id, 1);
+        has_pending_token = true;
         ++decoded;
     }
 
