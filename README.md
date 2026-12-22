@@ -7,7 +7,7 @@
 [![CI](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml)
 [![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Alexkkkkk/Nova?display_name=tag)](https://github.com/Alexkkkkk/Nova/releases)
-[![Version](https://img.shields.io/badge/version-v0.8.23-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.23)
+[![Version](https://img.shields.io/badge/version-v0.8.25-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.25)
 [![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
