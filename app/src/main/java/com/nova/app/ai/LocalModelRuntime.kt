@@ -134,11 +134,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
-            // Preflight succeeded: now it is safe to retire the previous JNI
-            // fallback and let UnifiedEngine replace its currently loaded model.
-            fallbackEngine?.close()
-            fallbackEngine = null
-            current = null
+            // Keep both previously published runtimes alive until a candidate
+            // backend has initialized successfully. UnifiedEngine performs its own
+            // staged swap; the JNI fallback is retired only after the new backend commits.
             RuntimeDiagnostics.mark(context, "initialize:llamatik-load", "opening native model", file.absolutePath, safeContext)
             val ok = try {
                 engine.loadFile(
@@ -187,6 +185,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                             error(reason)
                         }
                     }
+                    // The JNI candidate is now ready; retire the previous
+                    // UnifiedEngine runtime and any previous JNI fallback only now.
+                    engine.close()
                     fallbackEngine?.close()
                     fallbackEngine = native
                     current = spec
@@ -213,6 +214,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
 
+            fallbackEngine?.close()
+            fallbackEngine = null
             current = spec
             val effectiveInference = thermal.copy(
                 threads = profile?.threads ?: thermal.threads,
