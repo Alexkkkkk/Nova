@@ -25,6 +25,20 @@
 
 #if defined(NOVA_WITH_LLAMACPP)
 #include "llama.h"
+
+bool parse_cache_type(const std::string& value, ggml_type* result) {
+    if (result == nullptr) return false;
+    if (value == "f16") {
+        *result = GGML_TYPE_F16;
+    } else if (value == "q8_0") {
+        *result = GGML_TYPE_Q8_0;
+    } else if (value == "q4_0") {
+        *result = GGML_TYPE_Q4_0;
+    } else {
+        return false;
+    }
+    return true;
+}
 #endif
 
 #define NOVA_LOG_TAG "NovaLlamaJni"
@@ -302,6 +316,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     params.n_threads_batch = threads;
     params.flash_attn_type = flash_attention ? LLAMA_FLASH_ATTN_TYPE_ENABLED
                                              : LLAMA_FLASH_ATTN_TYPE_AUTO;
+    // Applying a compute profile must not silently reset an already selected
+    // low-memory KV cache back to llama.cpp defaults.
+    if (!parse_cache_type(session->cache_type_k, &params.type_k) ||
+        !parse_cache_type(session->cache_type_v, &params.type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: сохранён неизвестный KV-cache type");
+        return -1;
+    }
     llama_context* replacement = llama_init_from_model(session->model, params);
     if (replacement == nullptr) {
         throw_illegal_state(env, "LlamaCppEngine: не удалось применить inference profile");
@@ -358,11 +379,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
 #if defined(NOVA_WITH_LLAMACPP)
     const std::string type_k = jstring_to_utf8(env, cache_type_k);
     const std::string type_v = jstring_to_utf8(env, cache_type_v);
-    auto cache_type = [](const std::string& value) {
-        if (value == "q8_0") return GGML_TYPE_Q8_0;
-        if (value == "q4_0") return GGML_TYPE_Q4_0;
-        return GGML_TYPE_F16;
-    };
+    ggml_type parsed_type_k;
+    ggml_type parsed_type_v;
+    if (!parse_cache_type(type_k, &parsed_type_k) ||
+        !parse_cache_type(type_v, &parsed_type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: KV-cache type must be f16, q8_0 or q4_0");
+        return -1;
+    }
     std::lock_guard<std::mutex> guard(session->mu);
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(session->context_tokens);
@@ -370,8 +393,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     params.n_threads = session->threads;
     params.n_threads_batch = session->threads;
-    params.type_k = cache_type(type_k);
-    params.type_v = cache_type(type_v);
+    params.type_k = parsed_type_k;
+    params.type_v = parsed_type_v;
     params.flash_attn_type = flash_attention == JNI_TRUE
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -445,6 +468,12 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     }
 
     const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
+    if (max_tokens < 1 || max_tokens > context_size ||
+        top_k < 0 || !std::isfinite(temperature) || temperature < 0.0f ||
+        !std::isfinite(top_p) || top_p < 0.0f || top_p > 1.0f) {
+        throw_illegal_state(env, "LlamaCppEngine: некорректные параметры генерации");
+        return nullptr;
+    }
     if (n_prompt >= context_size) {
         const std::string message = "LlamaCppEngine: prompt занял " + std::to_string(n_prompt) +
             " токенов при n_ctx=" + std::to_string(context_size) + "; сократите историю/контекст";
@@ -474,7 +503,9 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
-    output.reserve(static_cast<size_t>(max_tokens) * 4);
+    // Reserve only what can fit in the active context, not an untrusted
+    // caller-supplied max_tokens value.
+    output.reserve(static_cast<size_t>(generation_limit) * 4);
 
     llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     const auto prefill_started = std::chrono::steady_clock::now();
@@ -504,13 +535,29 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             break;
         }
 
-        char piece[256];
-        const int piece_len = llama_token_to_piece(
-            session->vocab, id, piece, static_cast<int32_t>(sizeof(piece)), 0, true);
+        std::vector<char> piece(256);
+        int piece_len = llama_token_to_piece(
+            session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        if (piece_len < 0) {
+            const size_t required = static_cast<size_t>(-static_cast<int64_t>(piece_len));
+            if (required == 0 || required > 1024 * 1024) {
+                llama_sampler_free(sampler);
+                throw_illegal_state(env, "LlamaCppEngine: некорректный размер token piece");
+                return nullptr;
+            }
+            piece.resize(required);
+            piece_len = llama_token_to_piece(
+                session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        }
+        if (piece_len < 0) {
+            llama_sampler_free(sampler);
+            throw_illegal_state(env, "LlamaCppEngine: token piece не помещается в динамический буфер");
+            return nullptr;
+        }
         if (piece_len > 0) {
-            output.append(piece, static_cast<size_t>(piece_len));
+            output.append(piece.data(), static_cast<size_t>(piece_len));
             if (on_token != nullptr) {
-                jstring token = utf8_to_jstring(env, std::string(piece, static_cast<size_t>(piece_len)));
+                jstring token = utf8_to_jstring(env, std::string(piece.data(), static_cast<size_t>(piece_len)));
                 if (token != nullptr) {
                     env->CallVoidMethod(callback, on_token, token);
                     env->DeleteLocalRef(token);
