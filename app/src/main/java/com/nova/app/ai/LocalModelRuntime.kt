@@ -144,7 +144,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 engine.loadFile(
                     file.absolutePath,
                     spec.toLocalSpec(),
-                    useGpu = false,
+                    // LiteRT-LM models should attempt GPU first; LiteRtEngine.load() falls back to CPU.
+                    // GGUF/Llamatik ignores this flag and must use its own native backend policy.
+                    useGpu = spec.engine == EngineType.LITERT,
                     contextTokensOverride = safeContext,
                     threadsOverride = profile?.threads ?: thermal.threads,
                     maxTokensOverride = thermal.maxTokens,
