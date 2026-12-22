@@ -34,9 +34,10 @@ data class LoadParams(
 /**
  * Движок на Llamatik (llama.cpp).
  *
- * Используется только публичный API LlamaBridge, зафиксированный в README проекта:
- * updateGenerateParams / initGenerateModel / initMtp / generateWithContextStream /
- * sessionSave / sessionLoad / sessionReset / nativeCancelGenerate / shutdown.
+ * Используется публичный API LlamaBridge:
+ * updateGenerateParams / initGenerateModel / applyChatTemplate / generateContinueStream /
+ * generateWithContextStream / initMtp / sessionSave / sessionLoad / sessionReset /
+ * nativeCancelGenerate / shutdown.
  *
  * Стриминг собран на лямбда-перегрузке generateWithContextStream: она не требует
  * реализовывать GenStream, поэтому не зависит от точных имён его методов.
