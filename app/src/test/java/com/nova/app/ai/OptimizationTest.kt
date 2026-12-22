@@ -64,6 +64,18 @@ class OptimizationTest {
         assertEquals(InferenceProfile.SAFE_BASELINE.batch, InferenceProfile.SAFE_BASELINE.microBatch)
     }
 
+    @Test fun thermalInferenceProfileCarriesSeparatePrefillThreads() {
+        val params = InferenceParams(
+            threads = 4,
+            maxTokens = 192,
+            contextTokens = 1024,
+            batchSize = 128,
+            prefillThreads = 6
+        )
+        assertEquals(4, params.threads)
+        assertEquals(6, params.prefillThreads)
+    }
+
     @Test fun decodeAndPrefillThreadsRoundTripIndependently() {
         val profile = InferenceProfile(threads = 2, prefillThreads = 6)
         assertEquals(profile, InferenceProfile.fromJson(profile.toJson()))
