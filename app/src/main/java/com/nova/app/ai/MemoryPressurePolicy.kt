@@ -34,6 +34,10 @@ data class MemoryPressureSnapshot(
 object MemoryPressurePolicy {
     fun classify(trimLevel: Int): MemoryPressure = when {
         trimLevel >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> MemoryPressure.BACKGROUND
+        // UI_HIDDEN (20) is a normal background transition, not evidence that
+        // the foreground process is critically short of memory. Android sends
+        // this frequently when the activity is no longer visible.
+        trimLevel >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> MemoryPressure.BACKGROUND
         trimLevel >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> MemoryPressure.CRITICAL
         trimLevel >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> MemoryPressure.ELEVATED
         else -> MemoryPressure.NORMAL
