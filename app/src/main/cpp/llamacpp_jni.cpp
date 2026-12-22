@@ -47,6 +47,7 @@ namespace {
 struct Session {
     std::string model_path;
     int threads = 1;
+    int threads_batch = 1;
     int context_tokens = 2048;
     int batch_size = 128;
     int micro_batch_size = 128;
@@ -221,6 +222,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     jobject /* thiz */,
     jstring model_path,
     jint threads,
+    jint prefill_threads,
     jint context_tokens,
     jint batch_size) {
     const std::string path = jstring_to_utf8(env, model_path);
@@ -233,6 +235,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     auto session = std::make_shared<Session>();
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
+    session->threads_batch = prefill_threads > 0 ? prefill_threads : session->threads;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
     session->batch_size = batch_size > 0 ? batch_size : 128;
 
@@ -255,7 +258,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     ctx_params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
     ctx_params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     ctx_params.n_threads = session->threads;
-    ctx_params.n_threads_batch = session->threads;
+    ctx_params.n_threads_batch = session->threads_batch;
     ctx_params.flash_attn_type = session->flash_attention
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     ctx_params.type_k = GGML_TYPE_Q8_0;
@@ -285,14 +288,14 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 extern "C" JNIEXPORT jint JNICALL
 Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     JNIEnv* env, jobject /* thiz */, jlong handle,
-    jint threads, jint batch, jint micro_batch, jint context,
+    jint threads, jint prefill_threads, jint batch, jint micro_batch, jint context,
     jint gpu_layers, jboolean flash_attention) {
     auto session = session_from_handle(handle);
     if (session == nullptr) {
         throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
         return -1;
     }
-    if (threads < 1 || batch < 1 || micro_batch < 1 || micro_batch > batch || context < 128) {
+    if (threads < 1 || prefill_threads < 1 || batch < 1 || micro_batch < 1 || micro_batch > batch || context < 128) {
         throw_illegal_state(env, "LlamaCppEngine: некорректный inference profile");
         return -1;
     }
@@ -314,7 +317,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     params.n_batch = static_cast<uint32_t>(std::min(batch, context));
     params.n_ubatch = static_cast<uint32_t>(std::min(micro_batch, batch));
     params.n_threads = threads;
-    params.n_threads_batch = threads;
+    params.n_threads_batch = prefill_threads;
     // Preserve the validated K/V cache types selected by nativeApplyKvCache().
     params.type_k = type_k;
     params.type_v = type_v;
@@ -328,13 +331,14 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     if (session->ctx != nullptr) llama_free(session->ctx);
     session->ctx = replacement;
     session->threads = threads;
+    session->threads_batch = prefill_threads;
     session->batch_size = batch;
     session->micro_batch_size = micro_batch;
     session->context_tokens = context;
     session->flash_attention = flash_attention == JNI_TRUE;
     return 0;
 #else
-    (void) threads; (void) batch; (void) micro_batch; (void) context; (void) flash_attention;
+    (void) threads; (void) prefill_threads; (void) batch; (void) micro_batch; (void) context; (void) flash_attention;
     throw_illegal_state(env, "LlamaCppEngine: stub-сборка без llama.cpp");
     return -1;
 #endif
@@ -389,7 +393,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
     params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     params.n_threads = session->threads;
-    params.n_threads_batch = session->threads;
+    params.n_threads_batch = session->threads_batch;
     params.type_k = parsed_type_k;
     params.type_v = parsed_type_v;
     params.flash_attn_type = flash_attention == JNI_TRUE
