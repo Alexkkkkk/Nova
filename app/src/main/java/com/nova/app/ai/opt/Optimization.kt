@@ -89,6 +89,10 @@ object SafetyGuard {
     private val SUPPORTED_CACHE_TYPES = setOf("f16", "q8_0", "q4_0")
 }
 
+/**
+ * Legacy callback-level benchmark result. firstChunkMs is not native token TTFT,
+ * outputTokens is TokenEstimator output, and pssKb is an end-of-run sample (not peak PSS).
+ */
 data class BenchmarkResult(
     val profile: InferenceProfile,
     val firstChunkMs: Long,
@@ -99,6 +103,11 @@ data class BenchmarkResult(
     val pssKb: Long = 0,
     val pssBeforeKb: Long = 0
 ) {
+    /** Time to first callback chunk; a proxy until native token timestamps are wired. */
+    val ttftMs: Long get() = firstChunkMs
+    val ttftIsCallbackProxy: Boolean get() = true
+    val outputTokensAreEstimated: Boolean get() = true
+
     val tokensPerSecond: Double
         get() = if (elapsedMs <= 0) 0.0 else outputTokens * 1000.0 / elapsedMs
 
@@ -227,6 +236,9 @@ class OptimizationAuditLogger(private val filesDir: File) {
     private fun resultJson(result: BenchmarkResult) = JSONObject().apply {
         put("profile", profileJson(result.profile)); put("firstChunkMs", result.firstChunkMs)
         put("elapsedMs", result.elapsedMs); put("outputTokens", result.outputTokens)
+        put("ttftMetric", "first_callback_chunk_proxy")
+        put("outputTokenCountSource", "TokenEstimator.estimated")
+        put("pssMetric", "end_of_run_sample_not_peak")
         put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
         put("pssBeforeKb", result.pssBeforeKb); put("pssDeltaKb", result.pssDeltaKb)
         result.fallbackReason?.let { put("fallbackReason", it) }
