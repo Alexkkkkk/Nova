@@ -5,7 +5,6 @@ import com.nova.app.agent.AgentExecutor
 import com.nova.app.RuntimeDiagnostics
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
-import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
 import com.nova.app.ai.AiLayerCoordinator
@@ -111,6 +110,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val database = NovaDatabase.get(app)
     private val dao = database.chatDao()
+    private val messageStore = com.nova.app.data.db.ConversationMessageStore(database, dao)
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
@@ -643,20 +643,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val cid: Long = convId
                 val now = System.currentTimeMillis()
-                database.withTransaction {
-                    check(dao.conversationExists(cid)) {
-                        "Диалог был удалён до сохранения сообщения. Отправьте запрос ещё раз."
-                    }
-                    dao.insertMessage(
-                        MessageEntity(
-                            conversationId = cid,
-                            role = "user",
-                            content = content,
-                            createdAt = now,
-                            tokensEstimate = TokenEstimator.estimate(content)
-                        )
+                val userMessageSaved = messageStore.insert(
+                    MessageEntity(
+                        conversationId = cid,
+                        role = "user",
+                        content = content,
+                        createdAt = now,
+                        tokensEstimate = TokenEstimator.estimate(content)
                     )
-                    dao.touch(cid, now)
+                )
+                check(userMessageSaved) {
+                    "Диалог был удалён до сохранения сообщения. Отправьте запрос ещё раз."
                 }
                 generateReply(cid)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -839,24 +836,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // Generation may outlive the conversation (for example, the user
                 // deletes it while the model is decoding). Check and write atomically:
                 // the FK can no longer fail between the existence check and INSERT.
-                val saved = database.withTransaction {
-                    if (!dao.conversationExists(cid)) {
-                        false
-                    } else {
-                        dao.insertMessage(
-                            MessageEntity(
-                                conversationId = cid,
-                                role = "assistant",
-                                content = sb.toString(),
-                                createdAt = System.currentTimeMillis(),
-                                tokensEstimate = TokenEstimator.estimate(sb.toString()),
-                                latencyMs = System.currentTimeMillis() - startedAt
-                            )
-                        )
-                        dao.touch(cid, System.currentTimeMillis())
-                        true
-                    }
-                }
+                val saved = messageStore.insert(
+                    MessageEntity(
+                        conversationId = cid,
+                        role = "assistant",
+                        content = sb.toString(),
+                        createdAt = System.currentTimeMillis(),
+                        tokensEstimate = TokenEstimator.estimate(sb.toString()),
+                        latencyMs = System.currentTimeMillis() - startedAt
+                    )
+                )
                 if (saved) {
                     aiLayerCoordinator.recordTrainingExample()
                     aiLayerCoordinator.synchronizeLocalState()

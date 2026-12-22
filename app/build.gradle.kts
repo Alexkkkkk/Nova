@@ -113,6 +113,9 @@ dependencies {
     // JVM-тесты разбора ответов: android.jar в unit-тестах — заглушка (Method not mocked),
     // поэтому org.json нужен реальный, как в runtime на устройстве.
     testImplementation("org.json:json:20261213")
+    testImplementation("androidx.room:room-testing:2.8.5")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
