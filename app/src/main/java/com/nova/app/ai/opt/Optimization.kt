@@ -109,6 +109,12 @@ data class BenchmarkResult(
     val thermalHeadroomEnd: Float? = null,
     val qualityScore: Double? = null
 ) {
+    init {
+        require(qualityScore == null || qualityScore in 0.0..1.0) {
+            "qualityScore must be null or within [0, 1]"
+        }
+    }
+
     /** Time to first callback chunk; a proxy until native token timestamps are wired. */
     val ttftMs: Long get() = firstChunkMs
     val ttftIsCallbackProxy: Boolean get() = true
