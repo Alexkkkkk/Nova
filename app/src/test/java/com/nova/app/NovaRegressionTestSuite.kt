@@ -13,6 +13,7 @@ import com.nova.app.ai.OptimizationTest
 import com.nova.app.ai.PromptBudgetTest
 import com.nova.app.ai.TokenEstimatorTest
 import com.nova.app.update.AutoUpdaterTest
+import com.nova.app.learning.SelfDevelopmentPolicyTest
 import org.junit.runner.RunWith
 import org.junit.runners.Suite
 
@@ -37,6 +38,7 @@ import org.junit.runners.Suite
     OptimizationTest::class,
     PromptBudgetTest::class,
     TokenEstimatorTest::class,
-    AutoUpdaterTest::class
+    AutoUpdaterTest::class,
+    SelfDevelopmentPolicyTest::class
 )
 class NovaRegressionTestSuite
