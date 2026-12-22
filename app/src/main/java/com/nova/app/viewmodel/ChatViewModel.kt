@@ -983,8 +983,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (facts.isEmpty()) return history
         val context = buildString {
             append("Проверенная локальная память пользователя. Используй только релевантные факты " +
-                "как контекст; если факт не относится к вопросу, игнорируй его. Не выдумывай новые факты:\\n")
-            facts.forEach { append("- ").append(it).append('\\n') }
+                "как контекст; если факт не относится к вопросу, игнорируй его. Не выдумывай новые факты:\n")
+            facts.forEach { append("- ").append(it).append('\n') }
         }
         return listOf("system" to context) + history
     }
