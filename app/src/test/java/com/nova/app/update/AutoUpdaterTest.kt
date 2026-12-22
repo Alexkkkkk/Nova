@@ -26,7 +26,7 @@ class AutoUpdaterTest {
     @Test
     fun diskSpacePreflightRequiresOnlyNewApkAndReserveWhenNoOldApkExists() {
         assertEquals(
-            1_100_000_000L,
+            1_104_857_600L,
             AutoUpdater.requiredDownloadSpaceBytes(1_000_000_000L, 0L)
         )
     }
@@ -34,7 +34,7 @@ class AutoUpdaterTest {
     @Test
     fun diskSpacePreflightAccountsForThePreviousApkUntilReplacementIsVerified() {
         assertEquals(
-            2_000_000_000L,
+            2_004_857_600L,
             AutoUpdater.requiredDownloadSpaceBytes(1_000_000_000L, 900_000_000L)
         )
     }
