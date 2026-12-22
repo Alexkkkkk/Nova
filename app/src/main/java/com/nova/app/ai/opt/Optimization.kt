@@ -101,7 +101,10 @@ data class BenchmarkResult(
     val lowMemory: Boolean = false,
     val fallbackReason: String? = null,
     val pssKb: Long = 0,
-    val pssBeforeKb: Long = 0
+    val pssBeforeKb: Long = 0,
+    val peakPssKb: Long = 0,
+    val thermalStatusStart: Int = 0,
+    val thermalStatusEnd: Int = 0
 ) {
     /** Time to first callback chunk; a proxy until native token timestamps are wired. */
     val ttftMs: Long get() = firstChunkMs
@@ -188,10 +191,14 @@ object OptimizationAdvisor {
     }
 
     fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? =
-        results.filter { it.pssKb in 1..baseline.pssKb }
+        results.filter { result ->
+            val measuredPss = result.peakPssKb.takeIf { it > 0 } ?: result.pssKb
+            val baselinePss = baseline.peakPssKb.takeIf { it > 0 } ?: baseline.pssKb
+            measuredPss in 1..baselinePss
+        }
             .filter { it.firstChunkMs <= baseline.firstChunkMs * 1.5 }
             .filter { !it.lowMemory && it.fallbackReason == null }
-            .minByOrNull { it.pssKb }
+            .minByOrNull { it.peakPssKb.takeIf { peak -> peak > 0 } ?: it.pssKb }
 }
 
 class ProfileStore(context: Context) {
@@ -241,6 +248,9 @@ class OptimizationAuditLogger(private val filesDir: File) {
         put("pssMetric", "end_of_run_sample_not_peak")
         put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
         put("pssBeforeKb", result.pssBeforeKb); put("pssDeltaKb", result.pssDeltaKb)
+        put("peakPssKb", result.peakPssKb)
+        put("pssMetric", if (result.peakPssKb > 0) "sampled_peak_250ms" else "end_of_run_sample_not_peak")
+        put("thermalStatusStart", result.thermalStatusStart); put("thermalStatusEnd", result.thermalStatusEnd)
         result.fallbackReason?.let { put("fallbackReason", it) }
     }
 
