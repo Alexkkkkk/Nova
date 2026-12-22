@@ -103,19 +103,19 @@ data class MemorySuggestion(
 
 object MemoryExtractor {
     private val patterns = listOf(
-        Regex("""(?iu)\\b(?:я предпочитаю|мне нравится|мне не нравится|я обычно|моя цель|моя задача|я работаю над|мой проект|я использую|всегда отвечай мне|отвечай мне)\\b"""),
-        Regex("""(?iu)\\b(?:i prefer|i like|i dislike|i usually|my goal is|i am working on|my project is|i use|always answer me)\\b""")
+        Regex("""(?iu)\b(?:я предпочитаю|мне нравится|мне не нравится|я обычно|моя цель|моя задача|я работаю над|мой проект|я использую|всегда отвечай мне|отвечай мне)\b"""),
+        Regex("""(?iu)\b(?:i prefer|i like|i dislike|i usually|my goal is|i am working on|my project is|i use|always answer me)\b""")
     )
     private val sensitive = Regex(
-        """(?iu)(парол\\w*|password|api[ _-]?key|access[ _-]?token|секретн\\w* ключ|номер банковской карты|cvv|паспортн\\w*|private key)"""
+        """(?iu)(парол\w*|password|api[ _-]?key|access[ _-]?token|секретн\w* ключ|номер банковской карты|cvv|паспортн\w*|private key)"""
     )
 
     fun extract(message: String): MemorySuggestion? {
-        val fact = message.trim().replace(Regex("""\\s+"""), " ").trim()
+        val fact = message.trim().replace(Regex("""\s+"""), " ").trim()
         if (fact.length !in 12..500 || sensitive.containsMatchIn(fact)) return null
         if (fact.startsWith("/") || fact.contains("://")) return null
         val matched = patterns.firstOrNull { it.containsMatchIn(fact) } ?: return null
-        val sentence = fact.takeWhile { it != '\\n' }.trim().trimEnd('.', '!', '?', ';')
+        val sentence = fact.takeWhile { it != '\n' }.trim().trimEnd('.', '!', '?', ';')
         if (sentence.length !in 12..240) return null
         val confidence = if (matched == patterns.first()) 0.88 else 0.86
         return MemorySuggestion(sentence, "conversation", confidence)
@@ -129,7 +129,7 @@ object MemoryRanker {
     )
 
     fun tokens(text: String): Set<String> =
-        Regex("""[\\p{L}\\p{N}]{3,}""").findAll(text.lowercase(Locale.ROOT))
+        Regex("""[\p{L}\p{N}]{3,}""").findAll(text.lowercase(Locale.ROOT))
             .map { it.value }.filterNot { it in stopWords }.toSet()
 
     fun score(fact: String, query: String): Int {
@@ -169,7 +169,7 @@ object MemoryRetriever {
 
 object MemoryConsolidator {
     fun clean(raw: String): String? {
-        val fact = raw.trim().replace(Regex("""\\s+"""), " ")
+        val fact = raw.trim().replace(Regex("""\s+"""), " ")
             .trim().trimEnd('.', '!', '?', ';')
         if (fact.length !in 3..500) return null
         if (Regex("""(?iu)(password|пароль|api[ _-]?key|access[ _-]?token|private key|cvv)""")
@@ -179,6 +179,6 @@ object MemoryConsolidator {
 
     fun normalize(fact: String): String =
         fact.lowercase(Locale.ROOT)
-            .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
             .trim()
 }
