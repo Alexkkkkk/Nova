@@ -5,6 +5,7 @@ import com.nova.app.ai.LlamaPromptTest
 import com.nova.app.ai.LocalAiEngineTest
 import com.nova.app.ai.MemoryGuardTest
 import com.nova.app.ai.MemoryLearningTest
+import com.nova.app.ai.MemoryManagerDatabaseTest
 import com.nova.app.ai.MemoryPressurePolicyTest
 import com.nova.app.ai.ModelCatalogTest
 import com.nova.app.ai.ModelFileIntegrityTest
@@ -29,6 +30,7 @@ import org.junit.runners.Suite
     LocalAiEngineTest::class,
     MemoryGuardTest::class,
     MemoryLearningTest::class,
+    MemoryManagerDatabaseTest::class,
     MemoryPressurePolicyTest::class,
     ModelCatalogTest::class,
     ModelFileIntegrityTest::class,
