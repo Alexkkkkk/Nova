@@ -2,9 +2,9 @@ plugins {
     id("com.android.library")
 }
 
-// Модуль НЕ подключён к settings.gradle.kts намеренно: :app остаётся зелёным,
-// пока новый стек (Llamatik + LiteRT-LM) не проверен на устройстве.
-// Подключение — одна строка: include(":ai-local") в settings.gradle.kts.
+// Модуль подключён к :app через settings.gradle.kts. GGUF inference сначала
+// использует Llamatik; LiteRT-LM обслуживает совместимые LiteRT-модели.
+// Проверяйте обе зависимости на реальных устройствах перед выпуском.
 android {
     namespace = "com.nova.app.ai.local"
     compileSdk = 37
