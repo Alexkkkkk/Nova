@@ -374,12 +374,12 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
         return -2;
     }
 #if defined(NOVA_WITH_LLAMACPP)
-    const std::string type_k = jstring_to_utf8(env, cache_type_k);
-    const std::string type_v = jstring_to_utf8(env, cache_type_v);
-    ggml_type type_k;
-    ggml_type type_v;
-    if (!parse_kv_type(jstring_to_utf8(env, cache_type_k), &type_k) ||
-        !parse_kv_type(jstring_to_utf8(env, cache_type_v), &type_v)) {
+    const std::string requested_type_k = jstring_to_utf8(env, cache_type_k);
+    const std::string requested_type_v = jstring_to_utf8(env, cache_type_v);
+    ggml_type parsed_type_k;
+    ggml_type parsed_type_v;
+    if (!parse_kv_type(requested_type_k, &parsed_type_k) ||
+        !parse_kv_type(requested_type_v, &parsed_type_v)) {
         throw_illegal_state(env, "LlamaCppEngine: неизвестный KV-cache type (допустимы f16, q8_0, q4_0)");
         return -1;
     }
@@ -390,8 +390,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     params.n_threads = session->threads;
     params.n_threads_batch = session->threads;
-    params.type_k = type_k;
-    params.type_v = type_v;
+    params.type_k = parsed_type_k;
+    params.type_v = parsed_type_v;
     params.flash_attn_type = flash_attention == JNI_TRUE
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -401,8 +401,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     }
     if (session->ctx != nullptr) llama_free(session->ctx);
     session->ctx = replacement;
-    session->cache_type_k = type_k;
-    session->cache_type_v = type_v;
+    session->cache_type_k = requested_type_k;
+    session->cache_type_v = requested_type_v;
     session->flash_attention = flash_attention == JNI_TRUE;
     return 0;
 #else
