@@ -201,6 +201,38 @@ object AutoUpdater {
         return normalized.split('.').map { it.toIntOrNull() ?: throw IOException("Некорректный номер версии Nova: $version") }
     }
 
+    /**
+     * Space needed while preserving the previous verified APK until the replacement
+     * has passed checksum and package verification. The old file is not always the
+     * same size as the new release, so reserving 2x the new APK can reject valid
+     * updates unnecessarily.
+     */
+    internal fun requiredDownloadSpaceBytes(
+        apkSizeBytes: Long?,
+        existingTargetBytes: Long,
+        reserveBytes: Long = 100L * 1024L * 1024L
+    ): Long? {
+        val apkBytes = apkSizeBytes?.takeIf { it > 0L } ?: return null
+        return try {
+            Math.addExact(
+                Math.addExact(apkBytes, existingTargetBytes.coerceAtLeast(0L)),
+                reserveBytes.coerceAtLeast(0L)
+            )
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
+        }
+    }
+
+    private fun requireAvailableDownloadSpace(directory: File, apkSizeBytes: Long?, existingTargetBytes: Long) {
+        val required = requiredDownloadSpaceBytes(apkSizeBytes, existingTargetBytes) ?: return
+        if (directory.usableSpace < required) {
+            throw IOException(
+                "Недостаточно свободного места для обновления: нужно около " +
+                    "${required / (1024L * 1024L)} МБ"
+            )
+        }
+    }
+
     /** Downloads to a temporary file, checks size/hash/package/version, then atomically promotes it. */
     suspend fun downloadApk(
         info: UpdateInfo,
@@ -216,13 +248,7 @@ object AutoUpdater {
         val temporaryFile = File(directory, "Nova-$safeVersion.apk.part")
         val targetFile = File(directory, "Nova-$safeVersion.apk")
         temporaryFile.delete()
-        val requiredSpace = (info.apkSizeBytes ?: 0L) * 2L + 100L * 1024L * 1024L
-        if (requiredSpace > 0L && directory.usableSpace < requiredSpace) {
-            throw IOException(
-                "Недостаточно свободного места для обновления: нужно около " +
-                    "${requiredSpace / (1024L * 1024L)} МБ"
-            )
-        }
+        requireAvailableDownloadSpace(directory, info.apkSizeBytes, targetFile.length())
         var completed = false
         val request = Request.Builder()
             .url(info.apkUrl)
@@ -246,6 +272,9 @@ object AutoUpdater {
                 if (expectedSize != null && expectedSize > MAX_APK_SIZE_BYTES) {
                     throw IOException("Размер APK превышает допустимый предел загрузки.")
                 }
+                // Recheck using the response size: GitHub metadata may omit the asset size.
+                // Keep the previous verified APK until the new download passes hash and package checks.
+                requireAvailableDownloadSpace(directory, expectedSize, targetFile.length())
 
                 val digest = MessageDigest.getInstance("SHA-256")
                 val input = BufferedInputStream(body.byteStream())
