@@ -5,6 +5,7 @@ import com.nova.app.ai.opt.InferenceProfile
 import com.nova.app.ai.opt.OptimizationAdvisor
 import com.nova.app.ai.opt.OptimizationAuditLogger
 import com.nova.app.ai.opt.OptimizationDecision
+import com.nova.app.ai.opt.PerformanceScore
 import com.nova.app.ai.opt.SafetyGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -62,6 +63,41 @@ class OptimizationTest {
     @Test fun baselineUsesConsistentBatchValues() {
         assertEquals(InferenceProfile.SAFE_BASELINE.batch, InferenceProfile.SAFE_BASELINE.microBatch)
     }
+
+    @Test fun decodeAndPrefillThreadsRoundTripIndependently() {
+        val profile = InferenceProfile(threads = 2, prefillThreads = 6)
+        assertEquals(profile, InferenceProfile.fromJson(profile.toJson()))
+        assertEquals(2, profile.threads)
+        assertEquals(6, profile.prefillThreads)
+    }
+
+    @Test fun performanceScoringRejectsQualityRegressionMemoryAndThermalViolations() {
+        val baseline = PerformanceScore(100, 50.0, 10.0, 1_000, 0.90, 1)
+        val acceptable = PerformanceScore(80, 55.0, 12.0, 950, 0.91, 2)
+        val selected = OptimizationAdvisor.choosePerformance(
+            baseline, listOf(
+                acceptable,
+                PerformanceScore(60, 60.0, 15.0, 900, 0.89, 1),
+                PerformanceScore(70, 60.0, 15.0, 1_300, 0.95, 1),
+                PerformanceScore(65, 60.0, 15.0, 900, 0.95, 4)
+            ), memoryBudgetKb = 1_200, ttftLimitMs = 120, shortQuery = true
+        )
+        assertEquals(acceptable, selected)
+    }
+
+    @Test fun performanceScoringPrioritizesDecodeThroughputForLongQueries() {
+        val baseline = PerformanceScore(100, 50.0, 10.0, 1_000, 0.90, 1)
+        val faster = PerformanceScore(110, 55.0, 16.0, 950, 0.92, 2)
+        val lowerLatency = PerformanceScore(75, 55.0, 12.0, 900, 0.91, 1)
+        assertEquals(
+            faster,
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(lowerLatency, faster),
+                memoryBudgetKb = 1_200, ttftLimitMs = 120, shortQuery = false
+            )
+        )
+    }
+
 
     @Test fun memoryChoicePrefersLowerPssWithinLatencyBudget() {
         val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
@@ -153,6 +189,9 @@ class OptimizationTest {
         )
         assertEquals(200L, result.pssDeltaKb)
         assertEquals(10.0, result.tokensPerSecond, 0.001)
+        assertEquals(1_000L, result.ttftMs)
+        assertTrue(result.ttftIsCallbackProxy)
+        assertTrue(result.outputTokensAreEstimated)
     }
 
     @Test fun auditLoggerKeepsConcurrentDecisionRecordsAsCompleteJsonLines() {
