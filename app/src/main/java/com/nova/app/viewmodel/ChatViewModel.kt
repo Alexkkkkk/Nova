@@ -787,23 +787,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * Exports user-approved chat examples in the JSONL format consumed by the
      * existing training/finetune_qwen.py and Colab notebook.
      */
+    /**
+     * Exports only explicitly approved (thumbs-up) user/assistant pairs.
+     * Neutral and disliked answers are never silently promoted into training data.
+     */
     suspend fun exportTrainingJsonl(): String = withContext(Dispatchers.IO) {
         val messages = dao.getAllMessages()
         buildString {
             messages.groupBy { it.conversationId }.values.forEach { conversation ->
-                val turns = conversation
-                    .filter { it.role == "user" || it.role == "assistant" }
-                    .filter { it.role != "assistant" || it.feedback >= 0 }
-                    .filter { it.content.isNotBlank() }
-                    .map { message ->
-                        JSONObject()
-                            .put("role", message.role)
-                            .put("content", message.content)
+                var pendingUser: MessageEntity? = null
+                conversation.sortedBy { it.createdAt }.forEach { message ->
+                    when (message.role) {
+                        "user" -> pendingUser = message.takeIf { it.content.isNotBlank() }
+                        "assistant" -> {
+                            val user = pendingUser
+                            if (user != null && message.feedback == 1 && message.content.isNotBlank()) {
+                                val turns = JSONArray()
+                                    .put(JSONObject().put("role", "user").put("content", user.content))
+                                    .put(JSONObject().put("role", "assistant").put("content", message.content))
+                                append(JSONObject().put("messages", turns).toString())
+                                append('\\n')
+                            }
+                            pendingUser = null
+                        }
                     }
-                if (turns.any { it.optString("role") == "user" } &&
-                    turns.any { it.optString("role") == "assistant" }) {
-                    append(JSONObject().put("messages", JSONArray(turns)).toString())
-                    append('\n')
                 }
             }
         }
