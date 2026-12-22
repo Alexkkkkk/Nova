@@ -61,6 +61,15 @@ data class MemoryEntity(
     val updatedAt: Long
 )
 
+@Entity(tableName = "memory_candidates", indices = [Index("createdAt")])
+data class MemoryCandidateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fact: String,
+    val source: String,
+    val confidence: Double,
+    val createdAt: Long
+)
+
 @Dao
 interface ChatDao {
 
@@ -103,6 +112,24 @@ interface ChatDao {
     @Insert
     suspend fun insertMemory(memory: MemoryEntity): Long
 
+    @Query("SELECT * FROM memory_candidates ORDER BY confidence DESC, createdAt DESC")
+    fun observeMemoryCandidates(): Flow<List<MemoryCandidateEntity>>
+
+    @Query("SELECT * FROM memory_candidates ORDER BY createdAt DESC")
+    suspend fun getMemoryCandidates(): List<MemoryCandidateEntity>
+
+    @Query("SELECT * FROM memory_candidates WHERE id = :candidateId LIMIT 1")
+    suspend fun getMemoryCandidate(candidateId: Long): MemoryCandidateEntity?
+
+    @Insert
+    suspend fun insertMemoryCandidate(candidate: MemoryCandidateEntity): Long
+
+    @Query("DELETE FROM memory_candidates WHERE id = :candidateId")
+    suspend fun deleteMemoryCandidate(candidateId: Long)
+
+    @Query("DELETE FROM memory_candidates")
+    suspend fun clearMemoryCandidates()
+
     @Query("DELETE FROM memory WHERE id = :memoryId")
     suspend fun deleteMemory(memoryId: Long)
 
@@ -114,8 +141,8 @@ interface ChatDao {
 }
 
 @Database(
-    entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class],
-    version = 4,
+    entities = [ConversationEntity::class, MessageEntity::class, MemoryEntity::class, MemoryCandidateEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class NovaDatabase : RoomDatabase() {
@@ -156,6 +183,24 @@ abstract class NovaDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: candidates need explicit approval before becoming durable memory. */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS memory_candidates (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "fact TEXT NOT NULL, " +
+                        "source TEXT NOT NULL, " +
+                        "confidence REAL NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_memory_candidates_createdAt " +
+                        "ON memory_candidates(createdAt)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: NovaDatabase? = null
 
@@ -166,7 +211,7 @@ abstract class NovaDatabase : RoomDatabase() {
                     NovaDatabase::class.java,
                     "nova.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }
