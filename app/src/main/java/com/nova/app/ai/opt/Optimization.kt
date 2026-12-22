@@ -10,7 +10,6 @@ const val KV_CACHE_Q8_0 = "q8_0"
 
 data class InferenceProfile(
     val threads: Int = 2,
-    val prefillThreads: Int = threads,
     val batch: Int = 128,
     val microBatch: Int = 128,
     val context: Int = 1024,
@@ -18,7 +17,8 @@ data class InferenceProfile(
     val flashAttention: Boolean = true,
     val cacheTypeK: String = KV_CACHE_Q8_0,
     val cacheTypeV: String = KV_CACHE_Q8_0,
-    val useMmap: Boolean = true
+    val useMmap: Boolean = true,
+    val prefillThreads: Int = threads
 ) {
     init { SafetyGuard.requireSafe(this) }
 
