@@ -15,14 +15,15 @@ data class SelfDevelopmentSettings(
 )
 
 /**
- * Хранит только локальные настройки и GitHub-учётные данные в
+ * Хранит только локальные настройки и GitHub/AI-учётные данные в
  * EncryptedSharedPreferences (AES-256).
  */
 class SettingsRepository private constructor(context: Context) {
 
     private val prefs = openPreferences(context).also {
-        // Миграция после удаления внешних AI-провайдеров: старые значения
-        // не должны оставаться даже в зашифрованном хранилище.
+        // Удаляем ключи старого удалённого API, но не трогаем новый namespaced
+        // cloud_teacher_* формат. Это предотвращает случайное восстановление
+        // прежней конфигурации без явного повторного согласия пользователя.
         it.edit()
             .remove("base_url")
             .remove("model")
@@ -45,6 +46,26 @@ class SettingsRepository private constructor(context: Context) {
         set(value) = prefs.edit().putString(KEY_GITHUB_LOGIN, value).apply()
 
     val hasGitHubToken: Boolean get() = githubToken.isNotBlank()
+
+    /** Cloud keys are isolated by provider ID and encrypted at rest. */
+    fun cloudTeacherApiKey(providerId: String): String {
+        require(providerId in CLOUD_PROVIDER_IDS) { "Неизвестный AI-провайдер" }
+        return prefs.getString("$KEY_CLOUD_TEACHER_PREFIX$providerId", "") ?: ""
+    }
+
+    fun setCloudTeacherApiKey(providerId: String, apiKey: String) {
+        require(providerId in CLOUD_PROVIDER_IDS) { "Неизвестный AI-провайдер" }
+        require(apiKey.length <= 512) { "API-ключ слишком длинный" }
+        prefs.edit().putString("$KEY_CLOUD_TEACHER_PREFIX$providerId", apiKey.trim()).apply()
+    }
+
+    fun clearCloudTeacherApiKey(providerId: String) {
+        require(providerId in CLOUD_PROVIDER_IDS) { "Неизвестный AI-провайдер" }
+        prefs.edit().remove("$KEY_CLOUD_TEACHER_PREFIX$providerId").apply()
+    }
+
+    fun hasCloudTeacherApiKey(providerId: String): Boolean =
+        cloudTeacherApiKey(providerId).isNotBlank()
 
     var selfDevelopmentSettings: SelfDevelopmentSettings
         get() = SelfDevelopmentSettings(
@@ -75,6 +96,10 @@ class SettingsRepository private constructor(context: Context) {
         private const val KEY_LOCAL_MODEL_PATH = "local_model_path"
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_LOGIN = "github_login"
+        private const val KEY_CLOUD_TEACHER_PREFIX = "cloud_teacher_api_key_"
+        private val CLOUD_PROVIDER_IDS = setOf(
+            "openai", "gemini", "anthropic", "deepseek", "qwen", "grok", "mistral"
+        )
 
         @Volatile
         private var instance: SettingsRepository? = null
