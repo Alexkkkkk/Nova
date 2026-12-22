@@ -163,7 +163,7 @@ object OptimizationAdvisor {
                 .thenByDescending { it.decodeTokensPerSecond })
         } else {
             acceptable.maxWithOrNull(compareBy<PerformanceScore> { it.decodeTokensPerSecond }
-                .thenBy { it.ttftMs })
+                .thenByDescending { it.ttftMs })
         }
     }
 
