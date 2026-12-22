@@ -85,7 +85,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
      */
     suspend fun <T> withModelReplacement(block: suspend () -> T): T =
         operationMutex.withLock {
-            loadMutex.withLock { close() }
+            // Lock out generation/initialization, but do not retire the active
+            // runtime yet. The caller stages and validates the replacement first,
+            // then closes engines immediately before mutating a mapped model file.
             block()
         }
 
