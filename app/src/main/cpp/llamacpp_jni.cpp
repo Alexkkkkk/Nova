@@ -33,6 +33,25 @@ bool parse_kv_type(const std::string& value, ggml_type* out) {
     if (value == "q4_0") { *out = GGML_TYPE_Q4_0; return true; }
     return false;
 }
+
+llama_batch make_single_sequence_batch(
+        const llama_token* tokens, int count, int start_position, int output_index) {
+    llama_batch batch = llama_batch_init(count, 0, 1);
+    if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
+        batch.seq_id == nullptr || batch.logits == nullptr) {
+        llama_batch_free(batch);
+        return {};
+    }
+    batch.n_tokens = count;
+    for (int i = 0; i < count; ++i) {
+        batch.token[i] = tokens[i];
+        batch.pos[i] = start_position + i;
+        batch.n_seq_id[i] = 1;
+        batch.seq_id[i][0] = 0;
+        batch.logits[i] = (i == output_index) ? 1 : 0;
+    }
+    return batch;
+}
 #endif
 
 #define NOVA_LOG_TAG "NovaLlamaJni"
@@ -500,43 +519,66 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     output.reserve(static_cast<size_t>(max_tokens) * 4);
 
     const auto prefill_started = std::chrono::steady_clock::now();
-    // llama_decode() accepts at most n_batch logical tokens. Split long prompts
-    // into sequential slices; llama_batch_get_one() leaves positions to the
-    // context memory tracker, so positions continue across these chunks.
+    // Bound each submitted chunk by both n_batch and n_ubatch. Positions,
+    // sequence membership and logits selection are explicit for every token.
     const int prefill_chunk_size = std::max(
-        1, std::min(session->batch_size, context_size));
+        1, std::min({session->micro_batch_size, session->batch_size, context_size}));
+    int prefilled = 0;
     for (int offset = 0; offset < n_prompt; offset += prefill_chunk_size) {
         if (session->cancel_generation.load()) break;
         const int count = std::min(prefill_chunk_size, n_prompt - offset);
-        llama_batch prefill_batch = llama_batch_get_one(
-            tokens.data() + offset, static_cast<int32_t>(count));
+        const bool final_chunk = offset + count == n_prompt;
+        llama_batch prefill_batch = make_single_sequence_batch(
+            tokens.data() + offset, count, offset, final_chunk ? count - 1 : -1);
+        if (prefill_batch.n_tokens == 0) {
+            llama_sampler_free(sampler);
+            throw_illegal_state(env, "LlamaCppEngine: не удалось выделить prefill batch");
+            return nullptr;
+        }
         const int decode_status = llama_decode(session->ctx, prefill_batch);
+        llama_batch_free(prefill_batch);
         if (decode_status != 0) {
             llama_sampler_free(sampler);
             const std::string message = "LlamaCppEngine: prefill llama_decode завершился с кодом " +
                 std::to_string(decode_status) + " (offset=" + std::to_string(offset) +
                 ", chunk_tokens=" + std::to_string(count) +
                 ", prompt_tokens=" + std::to_string(n_prompt) +
-                ", n_batch=" + std::to_string(prefill_chunk_size) +
+                ", n_batch=" + std::to_string(session->batch_size) +
+                ", n_ubatch=" + std::to_string(session->micro_batch_size) +
                 ", n_ctx=" + std::to_string(context_size) + ")";
             NOVA_LOGW("%s", message.c_str());
             throw_illegal_state(env, message.c_str());
             return nullptr;
         }
+        prefilled += count;
     }
     const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - prefill_started).count();
-    NOVA_LOGW("prefill complete: prompt_tokens=%d, chunk=%d, ms=%lld, threads=%d",
-              n_prompt, prefill_chunk_size, static_cast<long long>(prefill_ms), session->threads);
+    NOVA_LOGW("prefill complete: prompt_tokens=%d, chunk=%d, ms=%lld, threads=%d/%d",
+              prefilled, prefill_chunk_size, static_cast<long long>(prefill_ms),
+              session->threads, session->threads_batch);
 
-    // Prefill has already produced logits for the final prompt token. Sample
-    // first; after each sampled token, decode that token before sampling again.
-    llama_batch decode_batch{};
+    if (prefilled != n_prompt) {
+        llama_sampler_free(sampler);
+        return utf8_to_jstring(env, output);
+    }
+
+    // Prefill has produced logits only for the final prompt token. Each
+    // sampled token is then decoded at its explicit next position.
     bool has_pending_token = false;
+    llama_token pending_token = 0;
     int decoded = 0;
     while (decoded < generation_limit && !session->cancel_generation.load()) {
         if (has_pending_token) {
+            llama_batch decode_batch = make_single_sequence_batch(
+                &pending_token, 1, n_prompt + decoded - 1, 0);
+            if (decode_batch.n_tokens == 0) {
+                llama_sampler_free(sampler);
+                throw_illegal_state(env, "LlamaCppEngine: не удалось выделить decode batch");
+                return nullptr;
+            }
             const int decode_status = llama_decode(session->ctx, decode_batch);
+            llama_batch_free(decode_batch);
             if (decode_status != 0) {
                 llama_sampler_free(sampler);
                 const std::string message = "LlamaCppEngine: decode завершился с кодом " +
@@ -569,7 +611,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             }
         }
 
-        decode_batch = llama_batch_get_one(&id, 1);
+        pending_token = id;
         has_pending_token = true;
         ++decoded;
     }
