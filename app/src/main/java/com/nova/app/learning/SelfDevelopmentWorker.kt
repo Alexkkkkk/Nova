@@ -41,7 +41,6 @@ class SelfDevelopmentWorker(appContext: Context, params: WorkerParameters) :
         val policy = SettingsRepository.get(applicationContext).selfDevelopmentSettings
         if (!policy.automaticTraining && !policy.trustedSourcesOnly) return@withContext Result.success()
         if (policy.requireWifi && !isOnWifi()) return@withContext Result.retry()
-        if (!policy.backgroundOnlyWhileCharging) return@withContext Result.failure()
 
         try {
             val directory = File(applicationContext.filesDir, "self-development").apply { mkdirs() }
@@ -89,9 +88,12 @@ class SelfDevelopmentWorker(appContext: Context, params: WorkerParameters) :
         private const val TRUSTED_REPOSITORY = "https://github.com/Alexkkkkk/Nova"
 
         fun schedule(context: Context) {
+            val policy = SettingsRepository.get(context).selfDevelopmentSettings
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresCharging(true)
+                .setRequiredNetworkType(
+                    if (policy.requireWifi) NetworkType.UNMETERED else NetworkType.CONNECTED
+                )
+                .setRequiresCharging(policy.backgroundOnlyWhileCharging)
                 .setRequiresBatteryNotLow(true)
                 .build()
             val request = PeriodicWorkRequestBuilder<SelfDevelopmentWorker>(24, TimeUnit.HOURS)
