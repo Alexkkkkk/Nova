@@ -45,6 +45,16 @@ class MemoryPressurePolicyTest {
     }
 
     @Test
+    fun uiHiddenTrimIsBackgroundAndDoesNotBlockInference() {
+        MemoryPressureState.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+
+        val snapshot = MemoryPressureState.current()
+        assertEquals(MemoryPressure.BACKGROUND, snapshot.pressure)
+        assertFalse(snapshot.rejectNewInference)
+        assertEquals(MemoryGuard.INFERENCE_RESERVE_PERCENT, snapshot.reservePercent)
+    }
+
+    @Test
     fun lowMemoryCallbackProducesCriticalSnapshot() {
         MemoryPressureState.onLowMemory()
 

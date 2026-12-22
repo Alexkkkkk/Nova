@@ -101,12 +101,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(context, "initialize:reused", "operation=$operationId; requested model is already ready", spec.fileName)
             return@withLock
         }
-        // Switching models must retire the previous JNI fallback as well as the
-        // UnifiedEngine backend. Otherwise generate() keeps preferring the stale
-        // fallbackEngine even after a new Llamatik/LiteRT model loads successfully.
-        fallbackEngine?.close()
-        fallbackEngine = null
-        current = null
+        // Keep the currently working runtime alive until the replacement has
+        // passed the memory preflight. A rejected replacement must not leave the
+        // UI in Error while generation can still use the previous native model.
         withContext(Dispatchers.IO) {
         try {
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
@@ -137,6 +134,11 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
+            // Preflight succeeded: now it is safe to retire the previous JNI
+            // fallback and let UnifiedEngine replace its currently loaded model.
+            fallbackEngine?.close()
+            fallbackEngine = null
+            current = null
             RuntimeDiagnostics.mark(context, "initialize:llamatik-load", "opening native model", file.absolutePath, safeContext)
             val ok = try {
                 engine.loadFile(
@@ -239,8 +241,22 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 safeContext
             )
         } catch (t: Throwable) {
-            RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, current?.fileName ?: spec.fileName)
-            _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
+            val activeModel = current
+            if (activeModel != null && isReady()) {
+                // A failed memory preflight does not invalidate the already
+                // loaded native runtime. Keep state/snapshot consistent with
+                // the engine that generate() will continue to use.
+                RuntimeDiagnostics.mark(
+                    context,
+                    "initialize:retained",
+                    "replacement initialization failed; previous runtime remains ready: ${t.message ?: t.javaClass.simpleName}",
+                    activeModel.fileName
+                )
+                _state.value = LocalAiState.Ready(activeModel)
+            } else {
+                RuntimeDiagnostics.mark(context, "initialize:failed", t.message ?: t.javaClass.simpleName, spec.fileName)
+                _state.value = LocalAiState.Error(t.message ?: "Не удалось загрузить модель")
+            }
             throw t
         }
         }
