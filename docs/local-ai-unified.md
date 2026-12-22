@@ -8,7 +8,7 @@
 | Координата | Статус | Факт |
 | --- | --- | --- |
 | `com.llamatik:core:2.0.0` | существует | latest — `2.6.0`; в коде закреплён `2.6.0` |
-| `com.google.ai.edge.litertlm:litertlm-android:0.17.1` | существует | latest — `0.20.1`; репозиторий Google Maven, не Maven Central |
+| `com.google.ai.edge.litertlm:litertlm-android:0.21.0` | закреплено в Gradle | upstream LiteRT-LM v0.21.0 опубликован 17 Dec 2026; артефакт из Google Maven |
 | `com.squareup.okhttp3:okhttp:5.5.1` | существует | latest — `5.5.1` |
 | `com.llamatik:library` | устарело | в 2.0 переименовано в `com.llamatik:core` |
 
@@ -32,7 +32,7 @@
 
 ## 3. LiteRT-LM
 
-Официальный сэмпл Google использует:
+Для LiteRT-LM 0.21.0 используется callback API `Conversation.sendMessageStream`; старый `sendMessageAsync` в upstream помечен deprecated. Пример и сигнатуры следует сверять с [официальной Kotlin API документацией](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.21.0/docs/api/kotlin/getting_started.md).
 
 ```kotlin
 EngineConfig(modelPath = path, backend = Backend.CPU())
