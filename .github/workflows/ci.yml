@@ -105,6 +105,17 @@ jobs:
             fi
           done
 
+      - name: Collect resolved dependency and native library provenance
+        run: bash scripts/collect_dependency_provenance.sh
+
+      - name: Upload dependency provenance
+        uses: actions/upload-artifact@v7
+        with:
+          name: nova-dependency-provenance
+          path: build/dependency-provenance/provenance.txt
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v7
