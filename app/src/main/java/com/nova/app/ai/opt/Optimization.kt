@@ -106,7 +106,8 @@ data class BenchmarkResult(
     val thermalStatusStart: Int = 0,
     val thermalStatusEnd: Int = 0,
     val thermalHeadroomStart: Float? = null,
-    val thermalHeadroomEnd: Float? = null
+    val thermalHeadroomEnd: Float? = null,
+    val qualityScore: Double? = null
 ) {
     /** Time to first callback chunk; a proxy until native token timestamps are wired. */
     val ttftMs: Long get() = firstChunkMs
@@ -196,8 +197,12 @@ object OptimizationAdvisor {
     ).distinct()
 
     fun choose(base: BenchmarkResult, candidates: List<BenchmarkResult>): BenchmarkResult? {
+        // Never auto-apply a speed/memory profile without a measured quality baseline.
+        val baselineQuality = base.qualityScore ?: return null
         val acceptable = candidates.filter { result ->
-            !result.lowMemory && result.fallbackReason == null &&
+            val candidateQuality = result.qualityScore
+            candidateQuality != null && candidateQuality >= baselineQuality &&
+                !result.lowMemory && result.fallbackReason == null &&
                 result.elapsedMs <= base.elapsedMs * 1.10
         }
         val best = acceptable.minWithOrNull(
@@ -208,8 +213,11 @@ object OptimizationAdvisor {
         }
     }
 
-    fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? =
-        results.filter { result ->
+    fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? {
+        val baselineQuality = baseline.qualityScore ?: return null
+        return results.filter { result ->
+            result.qualityScore != null && result.qualityScore >= baselineQuality
+        }.filter { result ->
             val measuredPss = result.peakPssKb.takeIf { it > 0 } ?: result.pssKb
             val baselinePss = baseline.peakPssKb.takeIf { it > 0 } ?: baseline.pssKb
             measuredPss in 1..baselinePss
@@ -270,6 +278,7 @@ class OptimizationAuditLogger(private val filesDir: File) {
         put("thermalStatusStart", result.thermalStatusStart); put("thermalStatusEnd", result.thermalStatusEnd)
         result.thermalHeadroomStart?.let { put("thermalHeadroomStart", it) }
         result.thermalHeadroomEnd?.let { put("thermalHeadroomEnd", it) }
+        result.qualityScore?.let { put("qualityScore", it) }
         result.fallbackReason?.let { put("fallbackReason", it) }
     }
 
