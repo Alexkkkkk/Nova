@@ -11,7 +11,8 @@ data class InferenceParams(
     val batchSize: Int,
     val thermalStatus: Int = 0,
     val thermalHeadroom: Float? = null,
-    val deviceProfile: String = "generic"
+    val deviceProfile: String = "generic",
+    val prefillThreads: Int = threads
 )
 
 class ThermalScheduler(context: Context) {
@@ -39,16 +40,17 @@ class ThermalScheduler(context: Context) {
         } else PowerManager.THERMAL_STATUS_NONE
         val value = headroom ?: 0f
         val result = when {
-            status >= PowerManager.THERMAL_STATUS_SEVERE || value >= 0.95f -> InferenceParams(1, 128, 1024, 64)
-            status >= PowerManager.THERMAL_STATUS_MODERATE || value >= 0.85f -> InferenceParams(2, 192, 1536, 128)
+            status >= PowerManager.THERMAL_STATUS_SEVERE || value >= 0.95f -> InferenceParams(1, 128, 1024, 64, prefillThreads = 1)
+            status >= PowerManager.THERMAL_STATUS_MODERATE || value >= 0.85f -> InferenceParams(2, 192, 1536, 128, prefillThreads = 2)
             // SM6225 (Snapdragon 680) has four performance cores. The old 2/64
             // profile produced a ~60 s first chunk on the target Redmi Note 11.
             // Keep the conservative context, but do not artificially underuse CPU.
             deviceProfile == "snapdragon-680" -> InferenceParams(
-                SNAPDRAGON_680_THREADS, 192, DEFAULT_CONTEXT, SNAPDRAGON_680_BATCH
+                SNAPDRAGON_680_THREADS, 192, DEFAULT_CONTEXT, SNAPDRAGON_680_BATCH,
+                prefillThreads = SNAPDRAGON_680_THREADS
             )
-            value >= 0.70f -> InferenceParams(3, 256, DEFAULT_CONTEXT, DEFAULT_BATCH)
-            else -> InferenceParams(4, 256, DEFAULT_CONTEXT, DEFAULT_BATCH)
+            value >= 0.70f -> InferenceParams(3, 256, DEFAULT_CONTEXT, DEFAULT_BATCH, prefillThreads = 3)
+            else -> InferenceParams(4, 256, DEFAULT_CONTEXT, DEFAULT_BATCH, prefillThreads = 4)
         }
         return result.copy(
             thermalStatus = status,
