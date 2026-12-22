@@ -14,6 +14,10 @@ if [[ ! -s gradle/verification-metadata.xml ]]; then
   exit 1
 fi
 cp gradle/verification-metadata.xml "$OUT_DIR/verification-metadata.xml"
+if ! grep -q 'com.llamatik' "$OUT_DIR/verification-metadata.xml"; then
+  echo "Generated Gradle verification metadata does not contain the resolved Llamatik module" >&2
+  exit 1
+fi
 
 {
   echo "# Nova dependency provenance"
