@@ -96,7 +96,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         RuntimeDiagnostics.mark(
             context,
             "initialize:enter",
-            "operation=$operationId; profile=${profile?.let { "threads=${it.threads},batch=${it.batch},context=${it.context}" } ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
+            "operation=$operationId; profile=${profile?.let { "threads=${it.threads}/${it.prefillThreads},batch=${it.batch},context=${it.context}" } ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
             spec.fileName
         )
         loadMutex.withLock {
@@ -174,7 +174,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     contextTokens = safeContext,
                     batchSize = profile?.batch ?: thermal.batchSize,
                     maxTokens = thermal.maxTokens,
-                    fallback = LocalAiEngine()
+                    fallback = LocalAiEngine(),
+                    prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads
                 )
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
                 if (native.nativeAvailable && native.probe()) {
@@ -196,6 +197,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     current = spec
                     val effectiveInference = thermal.copy(
                         threads = profile?.threads ?: thermal.threads,
+                        prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads,
                         batchSize = profile?.batch ?: thermal.batchSize,
                         contextTokens = safeContext
                     )
@@ -209,7 +211,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         pssKb = MemoryMetrics.currentPssKb(context)
                     )
                     _state.value = LocalAiState.Ready(spec)
-                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
+                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}/${effectiveInference.prefillThreads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
                 RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
@@ -226,6 +228,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             current = spec
             val effectiveInference = thermal.copy(
                 threads = profile?.threads ?: thermal.threads,
+                prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads,
                 batchSize = profile?.batch ?: thermal.batchSize,
                 contextTokens = safeContext
             )
@@ -338,7 +341,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         val backendName = engine.backendName ?: "native"
         val inference = _snapshot.value.inference
         val inferenceInfo = inference?.let {
-                "profile=${it.deviceProfile}; threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvCacheReuseActive}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
+                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreads=${it.prefillThreads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvCacheReuseActive}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
