@@ -71,26 +71,8 @@ class SelfDevelopmentWorker(appContext: Context, params: WorkerParameters) :
         if (!temp.renameTo(file)) error("Could not commit " + file.name)
     }
 
-    private fun approvedExamples(messages: List<MessageEntity>): String = buildString {
-        messages.groupBy { it.conversationId }.values.forEach { conversation ->
-            var pendingUser: MessageEntity? = null
-            conversation.sortedBy { it.createdAt }.forEach { message ->
-                when (message.role) {
-                    "user" -> pendingUser = message.takeIf { it.content.isNotBlank() }
-                    "assistant" -> {
-                        val user = pendingUser
-                        if (user != null && message.feedback == 1 && message.content.isNotBlank()) {
-                            val turns = JSONArray()
-                                .put(JSONObject().put("role", "user").put("content", user.content))
-                                .put(JSONObject().put("role", "assistant").put("content", message.content))
-                            append(JSONObject().put("messages", turns).toString()).append('\n')
-                        }
-                        pendingUser = null
-                    }
-                }
-            }
-        }
-    }
+    private fun approvedExamples(messages: List<MessageEntity>): String =
+        ApprovedTrainingDataset.from(messages)
 
     companion object {
         private const val WORK_NAME = "nova-safe-self-development"
@@ -108,6 +90,31 @@ class SelfDevelopmentWorker(appContext: Context, params: WorkerParameters) :
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request
             )
+        }
+    }
+}
+
+
+/** Pure builder so the privacy gate can be regression-tested without Android services. */
+internal object ApprovedTrainingDataset {
+    fun from(messages: List<MessageEntity>): String = buildString {
+        messages.groupBy { it.conversationId }.values.forEach { conversation ->
+            var pendingUser: MessageEntity? = null
+            conversation.sortedBy { it.createdAt }.forEach { message ->
+                when (message.role) {
+                    "user" -> pendingUser = message.takeIf { it.content.isNotBlank() }
+                    "assistant" -> {
+                        val user = pendingUser
+                        if (user != null && message.feedback == 1 && message.content.isNotBlank()) {
+                            val turns = JSONArray()
+                                .put(JSONObject().put("role", "user").put("content", user.content))
+                                .put(JSONObject().put("role", "assistant").put("content", message.content))
+                            append(JSONObject().put("messages", turns).toString()).append('\\n')
+                        }
+                        pendingUser = null
+                    }
+                }
+            }
         }
     }
 }
