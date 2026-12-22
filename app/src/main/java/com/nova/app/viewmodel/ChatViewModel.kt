@@ -348,10 +348,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
                     val target = File(modelsDir, "user-imported.gguf")
                     val part = File(modelsDir, "user-imported.gguf.part")
-                    // The runtime lock guarantees no inference is using the mmap-ed file.
-                    closeLocalEngine()
-                    localEngineFailedPath = null
-                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "runtime quiesced before replacing model")
+                    // Stage and validate before touching either active runtime or target.
+                    // A broken/unsupported import must not evict the currently working model.
                     withContext(Dispatchers.IO) {
                         part.delete()
                         getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
@@ -360,6 +358,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         } ?: error("Не удалось открыть выбранный файл")
                         if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
+                    }
+                    // The replacement lock guarantees no inference is using the mapped file.
+                    // Retire runtimes only after validation, immediately before atomic swap.
+                    closeLocalEngine()
+                    localRuntime.close()
+                    localEngineFailedPath = null
+                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "validated GGUF; runtime quiesced before atomic replacement")
+                    withContext(Dispatchers.IO) {
                         ModelFileIntegrity.replaceAtomically(part, target)
                     }
                     settings.localModelPath = target.absolutePath
@@ -388,6 +394,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 localRuntime.withModelReplacement {
                     closeLocalEngine()
+                    localRuntime.close()
                     localEngineFailedPath = null
                     settings.localModelPath = ""
                     _localModelPath.value = ""
