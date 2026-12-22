@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <chrono>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
 #include <memory>
