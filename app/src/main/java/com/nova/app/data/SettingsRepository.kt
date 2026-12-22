@@ -5,6 +5,15 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
 
+/** Persisted privacy-first policy for autonomous learning. */
+data class SelfDevelopmentSettings(
+    val requireWifi: Boolean = true,
+    val trustedSourcesOnly: Boolean = true,
+    val automaticTraining: Boolean = true,
+    val backgroundOnlyWhileCharging: Boolean = true,
+    val requireApprovalForPersonalDataAndCode: Boolean = true
+)
+
 /**
  * Хранит только локальные настройки и GitHub-учётные данные в
  * EncryptedSharedPreferences (AES-256).
@@ -36,6 +45,24 @@ class SettingsRepository private constructor(context: Context) {
         set(value) = prefs.edit().putString(KEY_GITHUB_LOGIN, value).apply()
 
     val hasGitHubToken: Boolean get() = githubToken.isNotBlank()
+
+    var selfDevelopmentSettings: SelfDevelopmentSettings
+        get() = SelfDevelopmentSettings(
+            requireWifi = prefs.getBoolean("selfdev_require_wifi", true),
+            trustedSourcesOnly = prefs.getBoolean("selfdev_trusted_sources", true),
+            automaticTraining = prefs.getBoolean("selfdev_auto_training", true),
+            backgroundOnlyWhileCharging = prefs.getBoolean("selfdev_charging_only", true),
+            requireApprovalForPersonalDataAndCode = prefs.getBoolean("selfdev_require_approval", true)
+        )
+        set(value) {
+            prefs.edit()
+                .putBoolean("selfdev_require_wifi", value.requireWifi)
+                .putBoolean("selfdev_trusted_sources", value.trustedSourcesOnly)
+                .putBoolean("selfdev_auto_training", value.automaticTraining)
+                .putBoolean("selfdev_charging_only", value.backgroundOnlyWhileCharging)
+                .putBoolean("selfdev_require_approval", value.requireApprovalForPersonalDataAndCode)
+                .apply()
+        }
 
     fun clearGitHubCredentials() {
         prefs.edit()
