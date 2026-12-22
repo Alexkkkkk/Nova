@@ -1017,8 +1017,8 @@ fun SettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Память хранится только на устройстве. Напишите в чате «Запомни: ...», " +
-                        "чтобы добавить подтверждённый факт.",
+                    "Память хранится только на устройстве. Команда «Запомни: ...» добавляет факт сразу; " +
+                        "устойчивые предпочтения Nova предлагает сохранить на подтверждение.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
