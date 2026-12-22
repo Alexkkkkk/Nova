@@ -53,10 +53,10 @@ These are test candidates, not claimed optimal values:
 | 4 | 8 | 256 | 128 | 1024 |
 | 4 | 4 | 128 | 128 | 512 |
 
-The JNI profile carries independent `threads` (decode) and `prefillThreads` values;
-`prefillThreads` is applied to llama.cpp's `n_threads_batch`. Llamatik currently uses its
-single `numThreads` setting; the independent JNI controls do not imply independent Llamatik
-thread tuning.
+The JNI profile passes independent `threads` (decode) and `prefillThreads` values both
+at native model initialization and context rebuild; `prefillThreads` maps to llama.cpp's
+`n_threads_batch`. Llamatik currently uses its single `numThreads` setting; the independent
+JNI controls do not imply independent Llamatik thread tuning.
 
 ## Metrics and definitions
 
