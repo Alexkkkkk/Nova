@@ -36,6 +36,7 @@ class BenchmarkRunner(private val context: Context) {
             peakPss.updateAndGet { previous -> max(previous, sample) }
         }
         val thermalStart = thermalStatus()
+        val thermalHeadroomStart = thermalHeadroom()
         val started = SystemClock.elapsedRealtime()
         var firstChunkMs: Long? = null
         val output = StringBuilder()
@@ -75,8 +76,18 @@ class BenchmarkRunner(private val context: Context) {
             pssBeforeKb = pssBefore,
             peakPssKb = peakPss.get(),
             thermalStatusStart = thermalStart,
-            thermalStatusEnd = thermalStatus()
+            thermalStatusEnd = thermalStatus(),
+            thermalHeadroomStart = thermalHeadroomStart,
+            thermalHeadroomEnd = thermalHeadroom()
         )
+    }
+
+    private fun thermalHeadroom(): Float? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val power = context.getSystemService(PowerManager::class.java) ?: return null
+        return runCatching { power.getThermalHeadroom(10) }
+            .getOrNull()
+            ?.takeIf { it.isFinite() && it >= 0f }
     }
 
     private fun thermalStatus(): Int {
