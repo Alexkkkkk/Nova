@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 302,
+  "dialogues": 309,
   "sources": [
     {
-      "source": "docs/LOCAL_INFERENCE_BENCHMARK.md",
-      "sha256": "ba7847dad977867fe150818c341c0b5b34862b0cbfaf85c6f4a6143396cf87a9",
-      "chars": 3131
+      "source": "CONTRIBUTING.md",
+      "sha256": "060e1a85e33bbd9ba52170b0d60966df8c0d9dee44bffce78d758000d0ba4899",
+      "chars": 3999
     },
     {
       "source": "README.md",
@@ -22,19 +22,9 @@
       "chars": 11031
     },
     {
-      "source": "CONTRIBUTING.md",
-      "sha256": "060e1a85e33bbd9ba52170b0d60966df8c0d9dee44bffce78d758000d0ba4899",
-      "chars": 3999
-    },
-    {
       "source": "SECURITY.md",
       "sha256": "37da04f7f91d172a49f4af8b1484b217d54bf523173115029a2ffab4476cb485",
       "chars": 2622
-    },
-    {
-      "source": "training/README.md",
-      "sha256": "5ad16c177b16f7e3f44dd6e1059bdaa075612acc5c6996026878a97facf3bb7a",
-      "chars": 3947
     },
     {
       "source": "ai-local/README.md",
@@ -45,6 +35,11 @@
       "source": "docs/AI_REPO_MANAGER.md",
       "sha256": "bbc049eef83e6dc355bcba43d0af41ece0b07e7680ef88a9c2b5346f6bfe8659",
       "chars": 2299
+    },
+    {
+      "source": "docs/LOCAL_INFERENCE_BENCHMARK.md",
+      "sha256": "ba7847dad977867fe150818c341c0b5b34862b0cbfaf85c6f4a6143396cf87a9",
+      "chars": 3131
     },
     {
       "source": "docs/ai-memory-quality-research.md",
@@ -97,6 +92,11 @@
       "chars": 3298
     },
     {
+      "source": "docs/local-self-learning.md",
+      "sha256": "e5b2d96414bf82cf83e7f6ed6471b66ac1ef6a2ab522e5b8728866443738dccb",
+      "chars": 4122
+    },
+    {
       "source": "docs/memory-budget-model.md",
       "sha256": "b8aa58684c95214ca773ab2387a1c44fefa96f0706e07541478904163b5bacb9",
       "chars": 3604
@@ -135,6 +135,16 @@
       "source": "docs/seedlm.md",
       "sha256": "08d5a05597e72f091441e99241c797ac76f92486aa60cae2d99e91cca4794475",
       "chars": 3763
+    },
+    {
+      "source": "docs/self-development.md",
+      "sha256": "ccb5844af5855b18af860f176630cd4c04580b1f505af0741f6822119ce4fc73",
+      "chars": 1837
+    },
+    {
+      "source": "training/README.md",
+      "sha256": "5ad16c177b16f7e3f44dd6e1059bdaa075612acc5c6996026878a97facf3bb7a",
+      "chars": 3947
     }
   ],
   "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"
