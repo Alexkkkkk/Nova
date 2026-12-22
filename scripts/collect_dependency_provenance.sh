@@ -32,26 +32,40 @@ gradle.projectsEvaluated {
     def root = gradle.rootProject
     root.tasks.register("writeLlamatikArtifactChecksum") {
         doLast {
-            def app = root.findProject(":app")
-            if (app == null) {
-                throw new GradleException("Project :app was not found")
+            // Resolve from the Android library module itself. Resolving the app
+            // runtime artifact set also traverses :ai-local as a project
+            // dependency and can make Gradle 9 attempt to select an artifact
+            // variant for that project (which is ambiguous for artifact views).
+            // The :ai-local runtime classpath is the precise consumer classpath
+            // that declares Llamatik and avoids resolving unrelated app projects.
+            def aiLocal = root.findProject(":ai-local")
+            if (aiLocal == null) {
+                throw new GradleException("Project :ai-local was not found")
             }
-            def configuration = app.configurations.findByName("debugRuntimeClasspath")
+            def configuration = aiLocal.configurations.findByName("debugRuntimeClasspath")
             if (configuration == null) {
-                throw new GradleException(":app:debugRuntimeClasspath was not found")
+                throw new GradleException(":ai-local:debugRuntimeClasspath was not found")
             }
 
-            def matches = configuration.incoming.artifacts.artifacts.findAll { artifact ->
-                def component = artifact.id.componentIdentifier
-                component instanceof ModuleComponentIdentifier &&
-                    component.group == "com.llamatik" &&
-                    component.module == "core" &&
-                    component.version == "2.6.0"
+            def view = configuration.incoming.artifactView {
+                componentFilter { component ->
+                    component instanceof ModuleComponentIdentifier &&
+                        component.group == "com.llamatik" &&
+                        component.version == "2.6.0" &&
+                        component.module in ["core", "core-android"]
+                }
+            }
+            def matches = view.artifacts.artifacts.findAll { artifact ->
+                artifact.file.isFile() && artifact.file.name.toLowerCase().endsWith(".aar")
             }
             if (matches.size() != 1) {
+                def resolved = view.artifacts.artifacts.collect {
+                    "${it.id.displayName} -> ${it.file.name}"
+                }.join("; ")
                 throw new GradleException(
-                    "Expected exactly one resolved com.llamatik:core:2.6.0 artifact " +
-                    "in :app:debugRuntimeClasspath; found ${matches.size()}"
+                    "Expected exactly one Android AAR from com.llamatik core 2.6.0 " +
+                    "in :ai-local:debugRuntimeClasspath; found ${matches.size()}. " +
+                    "Resolved: ${resolved}"
                 )
             }
 
@@ -80,7 +94,7 @@ gradle.projectsEvaluated {
             target.parentFile.mkdirs()
             target.text =
                 "Declared component: com.llamatik:core:2.6.0\n" +
-                "Configuration: :app:debugRuntimeClasspath\n" +
+                "Configuration: :ai-local:debugRuntimeClasspath\n" +
                 "Resolved artifact id: ${artifact.id.displayName}\n" +
                 "Selected variant: ${artifact.variant.displayName}\n" +
                 "Resolved Android artifact: ${file.name}\n" +
