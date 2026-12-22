@@ -109,7 +109,7 @@ internal object ApprovedTrainingDataset {
                             val turns = JSONArray()
                                 .put(JSONObject().put("role", "user").put("content", user.content))
                                 .put(JSONObject().put("role", "assistant").put("content", message.content))
-                            append(JSONObject().put("messages", turns).toString()).append('\\n')
+                            append(JSONObject().put("messages", turns).toString()).append('\n')
                         }
                         pendingUser = null
                     }
