@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Параметры загрузки/сэмплинга Llamatik. */
@@ -158,36 +159,41 @@ class LlamatikEngine {
             LlamaBridge.applyChatTemplate(messages, addAssistantPrefix = true)
         }.getOrNull()?.takeIf { it.isNotBlank() }
 
-        if (prompt != null) {
-            lastGenerationUsedKvReuse = true
+        val worker = launch(Dispatchers.IO) {
             try {
-                LlamaBridge.generateContinueStream(prompt, object : GenStream {
-                    override fun onDelta(text: String) {
-                        if (text.isNotEmpty()) trySend(text)
-                    }
-                    override fun onComplete() = close()
-                    override fun onError(message: String) = close(IllegalStateException(message))
-                })
+                if (prompt != null) {
+                    lastGenerationUsedKvReuse = true
+                    LlamaBridge.generateContinueStream(prompt, object : GenStream {
+                        override fun onDelta(text: String) {
+                            if (text.isNotEmpty()) trySend(text)
+                        }
+                        override fun onComplete() = close()
+                        override fun onError(message: String) = close(IllegalStateException(message))
+                    })
+                } else {
+                    lastGenerationUsedKvReuse = false
+                    val last = history.lastOrNull { it.first == "user" }?.second.orEmpty()
+                    val context = history.dropLast(1)
+                        .filter { it.second.isNotBlank() && it.first != "system" }
+                        .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
+                    LlamaBridge.generateWithContextStream(
+                        system = system,
+                        context = context,
+                        user = last,
+                        onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
+                        onDone = { close() },
+                        onError = { message -> close(IllegalStateException(message)) }
+                    )
+                }
             } catch (error: Throwable) {
                 lastGenerationUsedKvReuse = false
                 close(error)
             }
-        } else {
-            lastGenerationUsedKvReuse = false
-            val last = history.lastOrNull { it.first == "user" }?.second.orEmpty()
-            val context = history.dropLast(1)
-                .filter { it.second.isNotBlank() && it.first != "system" }
-                .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
-            LlamaBridge.generateWithContextStream(
-                system = system,
-                context = context,
-                user = last,
-                onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
-                onDone = { close() },
-                onError = { message -> close(IllegalStateException(message)) }
-            )
         }
-        awaitClose { runCatching { LlamaBridge.nativeCancelGenerate() } }
+        awaitClose {
+            runCatching { LlamaBridge.nativeCancelGenerate() }
+            worker.cancel()
+        }
     }.flowOn(Dispatchers.IO)
 
     fun embed(text: String): FloatArray? = runCatching { LlamaBridge.embed(text) }.getOrNull()
