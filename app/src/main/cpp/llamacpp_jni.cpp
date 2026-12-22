@@ -242,6 +242,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     jobject /* thiz */,
     jstring model_path,
     jint threads,
+    jint prefill_threads,
     jint context_tokens,
     jint batch_size) {
     const std::string path = jstring_to_utf8(env, model_path);
@@ -254,7 +255,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     auto session = std::make_shared<Session>();
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
-    session->threads_batch = session->threads;
+    session->threads_batch = prefill_threads > 0 ? prefill_threads : session->threads;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
     session->batch_size = batch_size > 0 ? batch_size : 128;
 
@@ -289,8 +290,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
         return 0;
     }
 
-    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d, batch=%d, kv_k=%s, kv_v=%s, flash_attn=%s, mmap=%s",
-              path.c_str(), session->threads, session->context_tokens, session->batch_size,
+    NOVA_LOGW("init ok: %s, threads=%d/%d, ctx=%d, batch=%d, kv_k=%s, kv_v=%s, flash_attn=%s, mmap=%s",
+              path.c_str(), session->threads, session->threads_batch, session->context_tokens, session->batch_size,
               session->cache_type_k.c_str(), session->cache_type_v.c_str(),
               session->flash_attention ? "true" : "auto", session->use_mmap ? "true" : "false");
     return register_session(std::move(session));
