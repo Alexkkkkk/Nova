@@ -60,15 +60,15 @@ class UnifiedEngine(
     ): Boolean {
         lastLoadError = null
         val file = File(path)
+        if (!file.isFile) {
+            lastLoadError = "Файл модели не найден: $path"
+            return false
+        }
         if (active?.engineType == EngineType.LLAMATIK && spec.engineType == EngineType.LLAMATIK) {
             // LlamaBridge is a process-global singleton, so staging a second GGUF
             // instance would mutate the currently running model before commit.
             // Reject instead of risking loss of the active model on a bad replacement.
             lastLoadError = "Безопасная замена GGUF пока недоступна: активный Llamatik использует общий native bridge. Текущая модель сохранена."
-            return false
-        }
-        if (!file.isFile) {
-            lastLoadError = "Файл модели не найден: $path"
             return false
         }
 
