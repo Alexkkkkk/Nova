@@ -6,24 +6,9 @@ APK="app/build/outputs/apk/debug/app-debug.apk"
 VERIFY_FILE="gradle/verification-metadata.xml"
 mkdir -p "$OUT_DIR"
 
-# Gradle writes verification metadata at a fixed repository path. Preserve any
-# pre-existing file and restore it on exit: evidence collection must not alter
-# the repository's dependency-verification policy.
-BACKUP=""
+# Evidence collection must not modify Gradle's dependency-verification policy.
 INIT_SCRIPT="$(mktemp)"
-if [[ -f "$VERIFY_FILE" ]]; then
-  BACKUP="$(mktemp)"
-  cp "$VERIFY_FILE" "$BACKUP"
-fi
-cleanup() {
-  rm -f "$INIT_SCRIPT"
-  if [[ -n "$BACKUP" ]]; then
-    cp "$BACKUP" "$VERIFY_FILE"
-    rm -f "$BACKUP"
-  else
-    rm -f "$VERIFY_FILE"
-  fi
-}
+cleanup() { rm -f "$INIT_SCRIPT"; }
 trap cleanup EXIT
 
 cat > "$INIT_SCRIPT" <<'GROOVY'
@@ -91,18 +76,22 @@ gradle.projectsEvaluated {
 }
 GROOVY
 
+# Resolve the dependency graph and checksum in one Gradle invocation.
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
-  ./gradlew --no-daemon -I "$INIT_SCRIPT" --write-verification-metadata sha256 \
-  :app:assembleDebug :writeLlamatikArtifactChecksum
+  ./gradlew --no-daemon -I "$INIT_SCRIPT" \
+  :app:dependencies --configuration debugRuntimeClasspath \
+  :app:assembleDebug :writeLlamatikArtifactChecksum \
+  > "$OUT_DIR/gradle-dependency-graph.txt"
 
-if [[ ! -s "$VERIFY_FILE" ]]; then
-  echo "Gradle did not generate $VERIFY_FILE" >&2
-  exit 1
-fi
-cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
 if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
   echo "Resolved Llamatik artifact checksum was not written" >&2
   exit 1
+fi
+if [[ -f "$VERIFY_FILE" ]]; then
+  cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
+else
+  printf '%s\\n' "No committed Gradle verification-metadata.xml exists; no verification policy was generated or modified." \
+    > "$OUT_DIR/verification-metadata-note.txt"
 fi
 
 {
@@ -116,7 +105,7 @@ fi
   git submodule status app/src/main/cpp/llama.cpp
   echo
   echo "## Resolved Android runtime dependency graph"
-  ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath
+  cat "$OUT_DIR/gradle-dependency-graph.txt"
   echo
   echo "## Exact Llamatik artifact checksum"
   cat "$OUT_DIR/llamatik-artifact.txt"
