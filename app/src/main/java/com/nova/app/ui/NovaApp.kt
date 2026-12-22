@@ -1016,6 +1016,21 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val selfDevelopmentPolicy = remember(context) {
+                    com.nova.app.data.SettingsRepository.get(context).selfDevelopmentSettings
+                }
+                Text(
+                    "Политика: Wi-Fi only · доверенные публичные источники · фоновая работа только при зарядке · подтверждение личных данных и изменений кода включено.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    if (selfDevelopmentPolicy.automaticTraining)
+                        "Автообучение: автоматическая локальная подготовка JSONL только из ответов с вашей оценкой 👍. LoRA-обучение весов выполняется на ПК/Colab; Android не запускает его."
+                    else "Автоматическая подготовка обучающих данных выключена.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     "Память хранится только на устройстве. Команда «Запомни: ...» добавляет факт сразу; " +
                         "устойчивые предпочтения Nova предлагает сохранить на подтверждение.",
