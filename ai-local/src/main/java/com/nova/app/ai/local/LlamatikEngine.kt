@@ -168,8 +168,8 @@ class LlamatikEngine {
                         override fun onDelta(text: String) {
                             if (text.isNotEmpty()) trySend(text)
                         }
-                        override fun onComplete() = close()
-                        override fun onError(message: String) = close(IllegalStateException(message))
+                        override fun onComplete() { close() }
+                        override fun onError(message: String) { close(IllegalStateException(message)) }
                     })
                 } else {
                     lastGenerationUsedKvContinuationApi = false
