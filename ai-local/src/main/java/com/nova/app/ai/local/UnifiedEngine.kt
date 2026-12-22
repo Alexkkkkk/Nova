@@ -37,6 +37,7 @@ class UnifiedEngine(
     val backendFallbackReason: String? get() = litert?.fallbackReason
 
     val mtpEnabled: Boolean get() = llamatik?.mtpEnabled == true
+    val kvCacheReuseActive: Boolean get() = llamatik?.lastGenerationUsedKvReuse == true
 
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
@@ -152,7 +153,8 @@ class UnifiedEngine(
     /**
      * Стриминг по истории диалога.
      *  - LiteRT-LM ведёт контекст сам (Conversation), поэтому передаём только реплику;
-     *  - Llamatik stateless, поэтому предыдущие реплики уходят в contextBlock.
+     *  - Llamatik использует generateContinueStream + встроенный GGUF chat template,
+     *    чтобы переиспользовать общий KV-prefix между ходами.
      */
     fun streamChat(history: List<Pair<String, String>>): Flow<String> {
         val last = history.lastOrNull { it.first == "user" }?.second?.trim().orEmpty()
@@ -160,10 +162,7 @@ class UnifiedEngine(
         val litertEngine = litert
         if (litertEngine != null) return litertEngine.stream(last)
         val llamatikEngine = llamatik ?: return flow { error("Движок не инициализирован") }
-        val context = history.dropLast(1)
-            .filter { it.second.isNotBlank() }
-            .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
-        return llamatikEngine.stream(system = systemPrompt, context = context, user = last)
+        return llamatikEngine.streamChat(history = history, system = systemPrompt)
     }
 
     fun embed(text: String): FloatArray? = llamatik?.embed(text)
