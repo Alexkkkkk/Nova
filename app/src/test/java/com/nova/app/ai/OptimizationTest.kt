@@ -97,6 +97,31 @@ class OptimizationTest {
         assertEquals(acceptable, selected)
     }
 
+    @Test fun longQueryScoringBalancesPrefillAndDecodeThroughput() {
+        val baseline = PerformanceScore(120, 10.0, 10.0, 1_000, 0.90, 1)
+        val prefillHeavy = PerformanceScore(110, 30.0, 8.0, 950, 0.91, 2)
+        val balanced = PerformanceScore(115, 15.0, 15.0, 940, 0.92, 2)
+        assertEquals(
+            balanced,
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(prefillHeavy, balanced),
+                memoryBudgetKb = 1_200, ttftLimitMs = 150, shortQuery = false
+            )
+        )
+        assertTrue(balanced.balancedTokensPerSecond > prefillHeavy.balancedTokensPerSecond)
+    }
+
+    @Test fun performanceScoringRejectsCandidatesThatRegressEveryPerformanceMetric() {
+        val baseline = PerformanceScore(100, 20.0, 20.0, 1_000, 0.90, 1)
+        val slower = PerformanceScore(110, 18.0, 18.0, 900, 0.95, 1)
+        assertNull(
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(slower),
+                memoryBudgetKb = 1_200, ttftLimitMs = 150, shortQuery = false
+            )
+        )
+    }
+
     @Test fun performanceScoringPrioritizesDecodeThroughputForLongQueries() {
         val baseline = PerformanceScore(100, 50.0, 10.0, 1_000, 0.90, 1)
         val faster = PerformanceScore(110, 55.0, 16.0, 950, 0.92, 2)
