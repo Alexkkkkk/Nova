@@ -19,6 +19,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
 
 /**
@@ -67,8 +70,15 @@ class SelfDevelopmentWorker(appContext: Context, params: WorkerParameters) :
     private fun atomicWrite(file: File, content: String) {
         val temp = File(file.parentFile, file.name + ".tmp")
         temp.writeText(content, Charsets.UTF_8)
-        if (file.exists() && !file.delete()) error("Could not replace " + file.name)
-        if (!temp.renameTo(file)) error("Could not commit " + file.name)
+        try {
+            Files.move(
+                temp.toPath(), file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun approvedExamples(messages: List<MessageEntity>): String =
