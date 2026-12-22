@@ -99,6 +99,36 @@ class OptimizationTest {
     }
 
 
+    @Test fun memoryChoiceUsesPeakPssInsteadOfOnlyEndOfRunSample() {
+        val baseline = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_000_000, peakPssKb = 1_200_000)
+        val misleadingLowEndSample = result(InferenceProfile(context = 768), 21_000, 41_000)
+            .copy(pssKb = 800_000, peakPssKb = 1_250_000)
+        val actualLowerPeak = result(InferenceProfile(context = 512), 22_000, 42_000)
+            .copy(pssKb = 950_000, peakPssKb = 1_100_000)
+
+        assertEquals(actualLowerPeak, OptimizationAdvisor.chooseForMemory(
+            baseline, listOf(misleadingLowEndSample, actualLowerPeak)
+        ))
+    }
+
+    @Test fun benchmarkResultRetainsPeakMemoryAndThermalSamples() {
+        val result = BenchmarkResult(
+            profile = InferenceProfile.SAFE_BASELINE,
+            firstChunkMs = 100,
+            elapsedMs = 500,
+            outputTokens = 10,
+            pssKb = 900,
+            pssBeforeKb = 700,
+            peakPssKb = 1_100,
+            thermalStatusStart = 1,
+            thermalStatusEnd = 2
+        )
+        assertEquals(1_100L, result.peakPssKb)
+        assertEquals(1, result.thermalStatusStart)
+        assertEquals(2, result.thermalStatusEnd)
+    }
+
     @Test fun memoryChoicePrefersLowerPssWithinLatencyBudget() {
         val base = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
             .copy(pssKb = 1_200_000)
@@ -230,6 +260,7 @@ class OptimizationTest {
             val json = JSONObject(line)
             assertTrue(json.getString("modelHash").startsWith("model-"))
             assertTrue(json.getJSONObject("baseline").has("pssDeltaKb"))
+            assertTrue(json.getJSONObject("baseline").has("peakPssKb"))
         }
     }
 }
