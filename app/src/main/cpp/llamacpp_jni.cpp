@@ -25,6 +25,14 @@
 
 #if defined(NOVA_WITH_LLAMACPP)
 #include "llama.h"
+
+bool parse_kv_type(const std::string& value, ggml_type* out) {
+    if (out == nullptr) return false;
+    if (value == "f16") { *out = GGML_TYPE_F16; return true; }
+    if (value == "q8_0") { *out = GGML_TYPE_Q8_0; return true; }
+    if (value == "q4_0") { *out = GGML_TYPE_Q4_0; return true; }
+    return false;
+}
 #endif
 
 #define NOVA_LOG_TAG "NovaLlamaJni"
@@ -294,22 +302,22 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     }
 #if defined(NOVA_WITH_LLAMACPP)
     std::lock_guard<std::mutex> guard(session->mu);
+    ggml_type type_k;
+    ggml_type type_v;
+    if (!parse_kv_type(session->cache_type_k, &type_k) ||
+        !parse_kv_type(session->cache_type_v, &type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: неизвестный сохранённый KV-cache type");
+        return -1;
+    }
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(context);
     params.n_batch = static_cast<uint32_t>(std::min(batch, context));
     params.n_ubatch = static_cast<uint32_t>(std::min(micro_batch, batch));
     params.n_threads = threads;
     params.n_threads_batch = threads;
-    // Rebuilding a context must preserve the KV types selected by
-    // nativeApplyKvCache(); otherwise applying a CPU/batch profile silently
-    // changes the cache back to llama.cpp defaults.
-    const auto cache_type = [](const std::string& value) {
-        if (value == "q8_0") return GGML_TYPE_Q8_0;
-        if (value == "q4_0") return GGML_TYPE_Q4_0;
-        return GGML_TYPE_F16;
-    };
-    params.type_k = cache_type(session->cache_type_k);
-    params.type_v = cache_type(session->cache_type_v);
+    // Preserve the validated K/V cache types selected by nativeApplyKvCache().
+    params.type_k = type_k;
+    params.type_v = type_v;
     params.flash_attn_type = flash_attention ? LLAMA_FLASH_ATTN_TYPE_ENABLED
                                              : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -368,11 +376,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
 #if defined(NOVA_WITH_LLAMACPP)
     const std::string type_k = jstring_to_utf8(env, cache_type_k);
     const std::string type_v = jstring_to_utf8(env, cache_type_v);
-    auto cache_type = [](const std::string& value) {
-        if (value == "q8_0") return GGML_TYPE_Q8_0;
-        if (value == "q4_0") return GGML_TYPE_Q4_0;
-        return GGML_TYPE_F16;
-    };
+    ggml_type type_k;
+    ggml_type type_v;
+    if (!parse_kv_type(jstring_to_utf8(env, cache_type_k), &type_k) ||
+        !parse_kv_type(jstring_to_utf8(env, cache_type_v), &type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: неизвестный KV-cache type (допустимы f16, q8_0, q4_0)");
+        return -1;
+    }
     std::lock_guard<std::mutex> guard(session->mu);
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(session->context_tokens);
@@ -380,8 +390,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     params.n_threads = session->threads;
     params.n_threads_batch = session->threads;
-    params.type_k = cache_type(type_k);
-    params.type_v = cache_type(type_v);
+    params.type_k = type_k;
+    params.type_v = type_v;
     params.flash_attn_type = flash_attention == JNI_TRUE
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
