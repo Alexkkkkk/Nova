@@ -75,8 +75,8 @@ object SafetyGuard {
         require(p.context in 256..2048) { "context out of range" }
         require(p.batch in 32..512) { "batch out of range" }
         require(p.microBatch in 32..512) { "microBatch out of range" }
-        require(p.threads in 2..6) { "threads out of range" }
-        require(p.prefillThreads in 2..8) { "prefillThreads out of range" }
+        require(p.threads in 1..8) { "threads out of range" }
+        require(p.prefillThreads in 1..8) { "prefillThreads out of range" }
         require(p.cacheTypeK in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeK" }
         require(p.cacheTypeV in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeV" }
         if (p.cacheTypeV != "f16") {
