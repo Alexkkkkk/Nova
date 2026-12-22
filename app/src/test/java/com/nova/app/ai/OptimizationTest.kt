@@ -122,11 +122,15 @@ class OptimizationTest {
             pssBeforeKb = 700,
             peakPssKb = 1_100,
             thermalStatusStart = 1,
-            thermalStatusEnd = 2
+            thermalStatusEnd = 2,
+            thermalHeadroomStart = 0.4f,
+            thermalHeadroomEnd = 0.6f
         )
         assertEquals(1_100L, result.peakPssKb)
         assertEquals(1, result.thermalStatusStart)
         assertEquals(2, result.thermalStatusEnd)
+        assertEquals(0.4f, result.thermalHeadroomStart!!, 0.001f)
+        assertEquals(0.6f, result.thermalHeadroomEnd!!, 0.001f)
     }
 
     @Test fun memoryChoicePrefersLowerPssWithinLatencyBudget() {
