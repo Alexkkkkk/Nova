@@ -231,6 +231,7 @@ object OptimizationAdvisor {
             .filter { it.firstChunkMs <= baseline.firstChunkMs * 1.5 }
             .filter { !it.lowMemory && it.fallbackReason == null }
             .minByOrNull { it.peakPssKb.takeIf { peak -> peak > 0 } ?: it.pssKb }
+    }
 }
 
 class ProfileStore(context: Context) {
