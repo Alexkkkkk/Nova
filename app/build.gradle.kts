@@ -137,4 +137,5 @@ dependencies {
     implementation("io.noties.markwon:core:4.6.2")
     implementation("androidx.security:security-crypto:1.1.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
+    implementation("androidx.work:work-runtime-ktx:2.11.1")
 }
