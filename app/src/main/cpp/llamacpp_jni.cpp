@@ -222,7 +222,6 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     jobject /* thiz */,
     jstring model_path,
     jint threads,
-    jint prefill_threads,
     jint context_tokens,
     jint batch_size) {
     const std::string path = jstring_to_utf8(env, model_path);
@@ -235,7 +234,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     auto session = std::make_shared<Session>();
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
-    session->threads_batch = prefill_threads > 0 ? prefill_threads : session->threads;
+    session->threads_batch = session->threads;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
     session->batch_size = batch_size > 0 ? batch_size : 128;
 
