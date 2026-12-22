@@ -10,6 +10,8 @@ Do not publish speedup percentages from emulator runs or estimated text-token co
 - Recreating a JNI context through `nativeApplyProfile()` restores the session's K/V cache types.
 - LiteRT-LM now attempts its GPU backend for `.litertlm` models. `LiteRtEngine` falls back to CPU if GPU initialization fails.
 - GGUF/Llamatik and the JNI llama.cpp fallback remain separate from the LiteRT GPU route.
+- GGUF chat turns use Llamatik's `generateContinueStream` when the model exposes an embedded chat template; its token-prefix matching reuses the common KV prefix. Models without a template retain the context-aware streaming fallback.
+- BenchmarkRunner samples process PSS every 250 ms during generation and records Android thermal status/headroom before and after each run.
 
 ## Required device metadata
 
@@ -51,10 +53,10 @@ These are test candidates, not claimed optimal values:
 | 4 | 8 | 256 | 128 | 1024 |
 | 4 | 4 | 128 | 128 | 512 |
 
-The JNI profile now carries independent `threads` (decode) and `prefillThreads` values;
-`prefillThreads` is applied to llama.cpp's `n_threads_batch`. The Llamatik backend remains
-controlled by its own single `numThreads` setting and must report that limitation rather
-than implying the two values are independently applied there.
+The JNI profile carries independent `threads` (decode) and `prefillThreads` values;
+`prefillThreads` is applied to llama.cpp's `n_threads_batch`. Llamatik currently uses its
+single `numThreads` setting; the independent JNI controls do not imply independent Llamatik
+thread tuning.
 
 ## Metrics and definitions
 
@@ -72,9 +74,10 @@ than implying the two values are independently applied there.
 - `thermal_before`, `thermal_after`: Android thermal status and headroom.
 - `fallback_reason`: null only when the requested backend actually remained active.
 
-The current `BenchmarkRunner` reports estimated output tokens and before/after PSS.
-Those values must be labeled estimated/current, not exact token throughput or peak memory.
-A benchmark implementation must not silently relabel them as the metrics above.
+The current `BenchmarkRunner` reports estimated output tokens and a 250 ms sampled peak PSS.
+The output token count is not exact native token-ID telemetry, and 250 ms sampling can miss
+shorter-lived peaks. These limitations must remain explicit; do not claim exact token
+throughput or continuous peak-memory capture.
 
 ## JSONL record
 
@@ -118,7 +121,7 @@ One JSON object per measured repetition:
     "decode_tokens_per_second": null,
     "total_ms": null,
     "peak_pss_kb": null,
-    "pss_sampling_interval_ms": 100
+    "pss_sampling_interval_ms": 250
   },
   "thermal": {
     "status_before": null,
