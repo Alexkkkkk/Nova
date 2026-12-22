@@ -7,14 +7,16 @@ VERIFY_FILE="gradle/verification-metadata.xml"
 mkdir -p "$OUT_DIR"
 
 # Gradle writes verification metadata at a fixed repository path. Preserve any
-# pre-existing file and restore it on exit so this evidence-only script never
-# changes the checkout's dependency policy as a side effect.
+# pre-existing file and restore it on exit: evidence collection must not alter
+# the repository's dependency-verification policy.
 BACKUP=""
+INIT_SCRIPT="$(mktemp)"
 if [[ -f "$VERIFY_FILE" ]]; then
   BACKUP="$(mktemp)"
   cp "$VERIFY_FILE" "$BACKUP"
 fi
 cleanup() {
+  rm -f "$INIT_SCRIPT"
   if [[ -n "$BACKUP" ]]; then
     cp "$BACKUP" "$VERIFY_FILE"
     rm -f "$BACKUP"
@@ -24,55 +26,84 @@ cleanup() {
 }
 trap cleanup EXIT
 
-./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleDebug
+cat > "$INIT_SCRIPT" <<'GROOVY'
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register("writeLlamatikArtifactChecksum") {
+        doLast {
+            def app = root.findProject(":app")
+            if (app == null) {
+                throw new GradleException("Project :app was not found")
+            }
+            def configuration = app.configurations.findByName("debugRuntimeClasspath")
+            if (configuration == null) {
+                throw new GradleException(":app:debugRuntimeClasspath was not found")
+            }
+
+            def matches = configuration.incoming.artifacts.artifacts.findAll { artifact ->
+                def component = artifact.id.componentIdentifier
+                component instanceof ModuleComponentIdentifier &&
+                    component.group == "com.llamatik" &&
+                    component.module == "core" &&
+                    component.version == "2.6.0"
+            }
+            if (matches.size() != 1) {
+                throw new GradleException(
+                    "Expected exactly one resolved com.llamatik:core:2.6.0 artifact " +
+                    "in :app:debugRuntimeClasspath; found ${matches.size()}"
+                )
+            }
+
+            def artifact = matches.first()
+            def file = artifact.file
+            if (!file.isFile()) {
+                throw new GradleException("Resolved Llamatik artifact is not a file: ${file}")
+            }
+            def digest = MessageDigest.getInstance("SHA-256")
+            file.withInputStream { input ->
+                byte[] buffer = new byte[1024 * 1024]
+                int count
+                while ((count = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, count)
+                }
+            }
+            def checksum = digest.digest().collect { String.format("%02x", it & 0xff) }.join()
+            def output = System.getenv("LLAMATIK_PROVENANCE_OUT")
+            if (output == null || output.trim().isEmpty()) {
+                throw new GradleException("LLAMATIK_PROVENANCE_OUT is not set")
+            }
+            def target = new File(output)
+            target.parentFile.mkdirs()
+            target.text =
+                "Coordinate: com.llamatik:core:2.6.0\n" +
+                "Configuration: :app:debugRuntimeClasspath\n" +
+                "Resolved artifact: ${file.name}\n" +
+                "Artifact size: ${file.length()} bytes\n" +
+                "SHA-256: ${checksum}\n" +
+                "Meaning: checksum of the exact file resolved by this Gradle configuration; " +
+                "not upstream build attestation.\n"
+            println("Resolved Llamatik artifact checksum written to ${target}")
+        }
+    }
+}
+GROOVY
+
+LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
+  ./gradlew --no-daemon -I "$INIT_SCRIPT" --write-verification-metadata sha256 \
+  :app:assembleDebug :writeLlamatikArtifactChecksum
+
 if [[ ! -s "$VERIFY_FILE" ]]; then
   echo "Gradle did not generate $VERIFY_FILE" >&2
   exit 1
 fi
 cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
-
-# Extract the checksum for the exact resolved Maven AAR, not merely a grep hit
-# for the group name. The checksum identifies downloaded artifact bytes; it
-# does not attest that those bytes were reproducibly built from upstream source.
-python3 - "$OUT_DIR/verification-metadata.xml" "$OUT_DIR/llamatik-artifact.txt" <<'PY'
-import sys
-import xml.etree.ElementTree as ET
-
-metadata_path, output_path = sys.argv[1:]
-root = ET.parse(metadata_path).getroot()
-matches = []
-for component in root.findall(".//component"):
-    if (component.get("group"), component.get("name"), component.get("version")) != (
-        "com.llamatik", "core", "2.6.0"
-    ):
-        continue
-    for artifact in component.findall("artifact"):
-        name = artifact.get("name", "")
-        if name.endswith(".aar"):
-            checksums = {
-                node.tag: node.get("value", "")
-                for node in artifact
-                if node.tag in {"sha256", "sha512"}
-            }
-            if checksums.get("sha256"):
-                matches.append((name, checksums["sha256"]))
-
-if len(matches) != 1:
-    raise SystemExit(
-        "Expected exactly one SHA-256 entry for com.llamatik:core:2.6.0 AAR; "
-        f"found {len(matches)}. Inspect the resolved Gradle graph and metadata."
-    )
-
-name, digest = matches[0]
-with open(output_path, "w", encoding="utf-8") as output:
-    output.write("Coordinate: com.llamatik:core:2.6.0\n")
-    output.write(f"Artifact: {name}\n")
-    output.write(f"SHA-256: {digest}\n")
-    output.write(
-        "Meaning: checksum of the AAR resolved by this Gradle build; "
-        "not upstream build attestation.\n"
-    )
-PY
+if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
+  echo "Resolved Llamatik artifact checksum was not written" >&2
+  exit 1
+fi
 
 {
   echo "# Nova dependency provenance"
@@ -87,7 +118,7 @@ PY
   echo "## Resolved Android runtime dependency graph"
   ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath
   echo
-  echo "## Llamatik resolved AAR checksum"
+  echo "## Exact Llamatik artifact checksum"
   cat "$OUT_DIR/llamatik-artifact.txt"
   echo
   echo "## SHA-256 of generated Gradle verification metadata"
