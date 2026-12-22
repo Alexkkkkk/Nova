@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <chrono>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
 #include <initializer_list>
@@ -462,6 +463,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    if (max_tokens < 1 || max_tokens > 8192 || top_k < 0 ||
+        !std::isfinite(temperature) || temperature < 0.0f ||
+        !std::isfinite(top_p) || top_p < 0.0f || top_p > 1.0f) {
+        throw_illegal_state(env, "LlamaCppEngine: некорректные параметры генерации");
+        return nullptr;
+    }
+    const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
     session->cancel_generation.store(false);
     jclass callback_class = callback == nullptr ? nullptr : env->GetObjectClass(callback);
     jmethodID on_token = callback_class == nullptr
@@ -481,18 +489,17 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
-    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
-    if (llama_tokenize(session->vocab, text.c_str(), static_cast<int32_t>(text.size()),
-                       tokens.data(), n_prompt, add_special, parse_special) < 0) {
-        throw_illegal_state(env, "LlamaCppEngine: не удалось токенизировать промпт");
-        return nullptr;
-    }
-
-    const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
+    // Reject oversized prompts before allocating their token buffer.
     if (n_prompt >= context_size) {
         const std::string message = "LlamaCppEngine: prompt занял " + std::to_string(n_prompt) +
             " токенов при n_ctx=" + std::to_string(context_size) + "; сократите историю/контекст";
         throw_illegal_state(env, message.c_str());
+        return nullptr;
+    }
+    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
+    if (llama_tokenize(session->vocab, text.c_str(), static_cast<int32_t>(text.size()),
+                       tokens.data(), n_prompt, add_special, parse_special) < 0) {
+        throw_illegal_state(env, "LlamaCppEngine: не удалось токенизировать промпт");
         return nullptr;
     }
     // Keep at least one position for generation and never send more decoded
@@ -518,7 +525,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
-    output.reserve(static_cast<size_t>(max_tokens) * 4);
+    output.reserve(static_cast<size_t>(generation_limit) * 4);
 
     const auto prefill_started = std::chrono::steady_clock::now();
     // Bound each submitted chunk by both n_batch and n_ubatch. Positions,
@@ -570,6 +577,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     bool has_pending_token = false;
     llama_token pending_token = 0;
     int decoded = 0;
+    std::vector<char> piece(256);
     while (decoded < generation_limit && !session->cancel_generation.load()) {
         if (has_pending_token) {
             llama_batch decode_batch = make_single_sequence_batch(
@@ -598,13 +606,28 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             break;
         }
 
-        char piece[256];
-        const int piece_len = llama_token_to_piece(
-            session->vocab, id, piece, static_cast<int32_t>(sizeof(piece)), 0, true);
+        int piece_len = llama_token_to_piece(
+            session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        if (piece_len < 0) {
+            const size_t required = static_cast<size_t>(-static_cast<int64_t>(piece_len));
+            if (required == 0 || required > 1024 * 1024) {
+                llama_sampler_free(sampler);
+                throw_illegal_state(env, "LlamaCppEngine: некорректный размер token piece");
+                return nullptr;
+            }
+            piece.resize(required);
+            piece_len = llama_token_to_piece(
+                session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        }
+        if (piece_len < 0) {
+            llama_sampler_free(sampler);
+            throw_illegal_state(env, "LlamaCppEngine: token piece не помещается в динамический буфер");
+            return nullptr;
+        }
         if (piece_len > 0) {
-            output.append(piece, static_cast<size_t>(piece_len));
+            output.append(piece.data(), static_cast<size_t>(piece_len));
             if (on_token != nullptr) {
-                jstring token = utf8_to_jstring(env, std::string(piece, static_cast<size_t>(piece_len)));
+                jstring token = utf8_to_jstring(env, std::string(piece.data(), static_cast<size_t>(piece_len)));
                 if (token != nullptr) {
                     env->CallVoidMethod(callback, on_token, token);
                     env->DeleteLocalRef(token);
