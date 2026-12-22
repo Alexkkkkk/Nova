@@ -387,7 +387,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         RuntimeDiagnostics.mark(
                             context,
                             "generate:$backendKey-complete",
-                            "stream completed; backend=$backendName; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
+                            "stream completed; backend=$backendName; kvContinuationApi=${engine.kvContinuationApiUsedLastTurn}; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
                             current?.fileName ?: ""
                         )
                     }
