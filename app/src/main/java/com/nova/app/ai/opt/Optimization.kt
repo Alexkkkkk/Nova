@@ -140,6 +140,14 @@ data class PerformanceScore(
         require(peakPssKb >= 0)
         require(qualityScore in 0.0..1.0)
     }
+
+    /** Harmonic mean avoids hiding a severe prefill or decode regression. */
+    val balancedTokensPerSecond: Double
+        get() {
+            val total = prefillTokensPerSecond + decodeTokensPerSecond
+            return if (total <= 0.0) 0.0
+            else 2.0 * prefillTokensPerSecond * decodeTokensPerSecond / total
+        }
 }
 
 object OptimizationAdvisor {
@@ -161,13 +169,21 @@ object OptimizationAdvisor {
             it.qualityScore >= baseline.qualityScore &&
                 it.peakPssKb in 1..memoryBudgetKb &&
                 it.thermalStatus < 4 &&
-                it.ttftMs <= ttftLimitMs
+                it.ttftMs <= ttftLimitMs &&
+                if (shortQuery) {
+                    it.ttftMs < baseline.ttftMs ||
+                        it.decodeTokensPerSecond > baseline.decodeTokensPerSecond
+                } else {
+                    it.balancedTokensPerSecond > baseline.balancedTokensPerSecond ||
+                        it.ttftMs < baseline.ttftMs
+                }
         }
         return if (shortQuery) {
             acceptable.minWithOrNull(compareBy<PerformanceScore> { it.ttftMs }
                 .thenByDescending { it.decodeTokensPerSecond })
         } else {
-            acceptable.maxWithOrNull(compareBy<PerformanceScore> { it.decodeTokensPerSecond }
+            acceptable.maxWithOrNull(compareBy<PerformanceScore> { it.balancedTokensPerSecond }
+                .thenBy { it.decodeTokensPerSecond }
                 .thenByDescending { it.ttftMs })
         }
     }
