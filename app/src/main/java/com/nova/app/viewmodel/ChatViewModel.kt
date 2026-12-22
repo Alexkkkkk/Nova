@@ -974,7 +974,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         RuntimeDiagnostics.mark(getApplication(), "generate:jni", "starting JNI generation", path)
         if (localEngine == null || localEnginePath != path) {
             localEngine?.close()
-            localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
+            val thermal = ThermalScheduler(getApplication()).current()
+            localEngine = LlamaCppEngine(
+                modelPath = path,
+                threads = thermal.threads,
+                prefillThreads = thermal.prefillThreads,
+                contextTokens = thermal.contextTokens,
+                batchSize = thermal.batchSize,
+                maxTokens = thermal.maxTokens,
+                fallback = fallbackEngine
+            )
             localEnginePath = path
         }
         val engine = localEngine ?: return fallbackEngine.generate(history)
