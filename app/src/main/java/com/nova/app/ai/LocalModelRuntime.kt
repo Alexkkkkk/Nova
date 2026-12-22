@@ -163,7 +163,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 )
                 false
             }
-            if (!ok) {
+            if (!ok && spec.engine == EngineType.LLAMATIK) {
                 // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
                 val native = LlamaCppEngine(
@@ -213,6 +213,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
                 native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
+            }
+            if (!ok) {
+                // A .litertlm file must never be sent to the GGUF-only JNI loader.
+                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF fallback неприменим")
             }
 
             fallbackEngine?.close()
