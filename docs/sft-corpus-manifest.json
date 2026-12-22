@@ -78,22 +78,22 @@
     },
     {
       "source": "docs/inference-optimization.md",
-      "sha256": "ae100a469bf432fe40af4a2cc6722f6d75b7a0735596d29411263b9d651f0274",
+      "sha256": "9541aa2e0607298da4a9a7da4682c6adcdc2682ba81c8b9b57481acec5443b7d",
       "chars": 6171
     },
     {
       "source": "docs/kimi-k3.md",
-      "sha256": "d523f66c1ab7b9db648d99c3c2ad0865a06101cbcf530664a124d939ecad028c",
+      "sha256": "2ea3367b7994434dd42367f0c070b07c6df6dac42926d00056dd968f0dbf1429",
       "chars": 2839
     },
     {
       "source": "docs/llamacpp-engine.md",
-      "sha256": "63ba054263b1bef6556bfdc4b56e033f32ed47d0bcf387a845462574e00de7ac",
+      "sha256": "9dc062b9ebcb11fdc63cfc7c1273cf3c1eaebd0a8cf7809d1a490b653e5916e6",
       "chars": 9544
     },
     {
       "source": "docs/local-ai-unified.md",
-      "sha256": "c31f7f5844d78f669e7dabfc38105440a1971b3fec22def5a8f8a61b7d225e84",
+      "sha256": "8b2055d4c765c940ce18320a4a830ee2f597ea3982a878b84db0e98fcc89f115",
       "chars": 3298
     },
     {
@@ -103,42 +103,42 @@
     },
     {
       "source": "docs/memory-budget-model.md",
-      "sha256": "b8aa58684c95214ca773ab2387a1c44fefa96f0706e07541478904163b5bacb9",
+      "sha256": "4a9ac257ba14977155d091e7b143d1ef9b5272930d17e3242ea7c10c4957ae99",
       "chars": 3604
     },
     {
       "source": "docs/memory-research-qwen15b-1.5gb.md",
-      "sha256": "be9b7fb09e146139f5c1d2272e7dc46b20621f0095b64e4144ba5027469b6ba7",
+      "sha256": "bab7196035b1f4149954270451f1bdd2fab8405b3060e0b0a49fa5c3506df289",
       "chars": 6411
     },
     {
       "source": "docs/mobile-inference.md",
-      "sha256": "81019914bff17ab42ac4071902726dcb63c7ffbe3744a3c26752480d134c13c3",
+      "sha256": "bb236a61c7accf81d3da3436cf10eedfcf9b972095c255047e53adb7e76d6973",
       "chars": 5950
     },
     {
       "source": "docs/next-gen-memory-solutions.md",
-      "sha256": "6c8541aab6ebabac9b3329ced6f7efc77331da9e3f7773d3e8262603d0e9211e",
+      "sha256": "ebe5dfa2bd88c0d554d50c348e7c9da5cd0a91e5d129206a06542e53ed9d45d6",
       "chars": 5032
     },
     {
       "source": "docs/optimization-research-2026-12.md",
-      "sha256": "bd14ae40708e4c9f4da4dbcbc0f0f8d4b681e033bf0d0977a4316dd9c5cf8704",
+      "sha256": "6b583ad0c732cf8d14070aab74d708fbabc3fd3e9f0a6d638eb68207931f1f6c",
       "chars": 9284
     },
     {
       "source": "docs/proteus.md",
-      "sha256": "5a7daf3f1c52110638f30a9d899225ffb8cd385b6c806ad4538476b748780586",
+      "sha256": "9b4cdef78c3ab0ec761b952de51ae0463d0c6db05aa6f449db9e5a64ef441f38",
       "chars": 2341
     },
     {
       "source": "docs/roadmap.md",
-      "sha256": "c5d50420571dc26aac1a61c4e4e0d38ecd510e52968c9552df9fb4432f4af1cf",
+      "sha256": "ccea3c9d05cfc2bfec90e1048e6098a0b0d47ebe6d724ed55680f268a3d1ce98",
       "chars": 3074
     },
     {
       "source": "docs/seedlm.md",
-      "sha256": "08d5a05597e72f091441e99241c797ac76f92486aa60cae2d99e91cca4794475",
+      "sha256": "b851e99cfc76124874eaeac74cb45703d6b96b90968ae24f392c59df210fd434",
       "chars": 3763
     },
     {
