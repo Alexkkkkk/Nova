@@ -29,6 +29,7 @@ import java.io.Closeable
  *  - Conversation.renderMessageIntoString(Message, Map)     — текст сообщения;
  *  - Conversation.cancelProcess() / close().
  * sendMessageAsync в upstream 0.21.0 deprecated; используем sendMessageStream.
+ * Последнее сообщение потока может быть пустым маркером конца хода — его не рендерим.
  */
 class LiteRtEngine(
     private val systemInstruction: String = "Ты — Nova, локальный ассистент. Отвечай кратко и по делу."
@@ -90,6 +91,7 @@ class LiteRtEngine(
             prompt,
             object : MessageCallback {
                 override fun onMessage(message: Message) {
+                    if (message.contents.contents.isEmpty()) return
                     val text = runCatching {
                         active.renderMessageIntoString(message, emptyMap())
                     }.getOrNull().orEmpty()
