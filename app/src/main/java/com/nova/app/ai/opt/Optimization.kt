@@ -10,6 +10,7 @@ const val KV_CACHE_Q8_0 = "q8_0"
 
 data class InferenceProfile(
     val threads: Int = 2,
+    val prefillThreads: Int = threads,
     val batch: Int = 128,
     val microBatch: Int = 128,
     val context: Int = 1024,
@@ -22,7 +23,7 @@ data class InferenceProfile(
     init { SafetyGuard.requireSafe(this) }
 
     fun toJson(): String = JSONObject().apply {
-        put("threads", threads); put("batch", batch); put("microBatch", microBatch)
+        put("threads", threads); put("prefillThreads", prefillThreads); put("batch", batch); put("microBatch", microBatch)
         put("context", context); put("gpuLayers", gpuLayers)
         put("flashAttention", flashAttention); put("cacheTypeK", cacheTypeK)
         put("cacheTypeV", cacheTypeV); put("useMmap", useMmap)
@@ -33,6 +34,7 @@ data class InferenceProfile(
             val json = JSONObject(value)
             return InferenceProfile(
                 threads = json.optInt("threads", 2),
+                prefillThreads = json.optInt("prefillThreads", json.optInt("threads", 2)),
                 batch = json.optInt("batch", 128),
                 microBatch = json.optInt("microBatch", 128),
                 context = json.optInt("context", 1024),
@@ -61,6 +63,7 @@ data class InferenceProfile(
 object SafetyGuard {
     fun requireValid(p: InferenceProfile) {
         require(p.threads in 1..32) { "threads must be in 1..32" }
+        require(p.prefillThreads in 1..32) { "prefillThreads must be in 1..32" }
         require(p.context in 128..131072) { "context must be in 128..131072" }
         require(p.batch in 1..p.context) { "batch must be <= context" }
         require(p.microBatch in 1..p.batch) { "microBatch must be <= batch" }
@@ -73,6 +76,7 @@ object SafetyGuard {
         require(p.batch in 32..512) { "batch out of range" }
         require(p.microBatch in 32..512) { "microBatch out of range" }
         require(p.threads in 2..6) { "threads out of range" }
+        require(p.prefillThreads in 2..8) { "prefillThreads out of range" }
         require(p.cacheTypeK in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeK" }
         require(p.cacheTypeV in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeV" }
         if (p.cacheTypeV != "f16") {
@@ -179,7 +183,7 @@ class OptimizationAuditLogger(private val filesDir: File) {
     }
 
     private fun profileJson(p: InferenceProfile) = JSONObject().apply {
-        put("threads", p.threads); put("batch", p.batch); put("microBatch", p.microBatch)
+        put("threads", p.threads); put("prefillThreads", p.prefillThreads); put("batch", p.batch); put("microBatch", p.microBatch)
         put("context", p.context); put("gpuLayers", p.gpuLayers); put("flashAttention", p.flashAttention)
         put("cacheTypeK", p.cacheTypeK); put("cacheTypeV", p.cacheTypeV); put("useMmap", p.useMmap)
     }
