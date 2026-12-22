@@ -7,7 +7,7 @@
 [![CI](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml)
 [![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Alexkkkkk/Nova?display_name=tag)](https://github.com/Alexkkkkk/Nova/releases)
-[![Version](https://img.shields.io/badge/version-v0.8.23-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.23)
+[![Version](https://img.shields.io/badge/version-v0.8.24-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.24)
 [![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -92,7 +92,7 @@ APK debug появится в `app/build/outputs/apk/debug/`. `local.properties`
 python -m pytest -q
 ```
 
-CI выполняет Python-тесты и проверки синтаксиса, Android unit tests, lint и сборку debug APK; также проверяет, что JNI-библиотека Nova не зависит от конфликтующих `libllama.so`/`libggml*.so` Llamatik. Реальная скорость, расход RAM и совместимость моделей требуют проверки на целевых устройствах.
+CI выполняет Python-тесты и проверки синтаксиса, Android unit tests, lint и сборку debug APK; также проверяет, что JNI-библиотека Nova не зависит от конфликтующих `libllama.so`/`libggml*.so` Llamatik. В CI публикуется артефакт `nova-dependency-provenance` с графом разрешённых runtime-зависимостей, SHA-256 фактически разрешённого Llamatik AAR и нативных библиотек внутри AAR и APK. Это помогает сравнивать сборки, но само по себе не заменяет Gradle dependency verification/lockfiles или независимую подпись SBOM. Реальная скорость, расход RAM и совместимость моделей требуют проверки на целевых устройствах.
 
 ### Структура репозитория
 
