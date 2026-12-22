@@ -326,18 +326,18 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     }
 #if defined(NOVA_WITH_LLAMACPP)
     std::lock_guard<std::mutex> guard(session->mu);
-    if (session->threads == threads && session->threads_batch == prefill_threads &&
-        session->batch_size == batch && session->micro_batch_size == micro_batch &&
-        session->context_tokens == context &&
-        session->flash_attention == (flash_attention == JNI_TRUE)) {
-        return 0;
-    }
     ggml_type type_k;
     ggml_type type_v;
     if (!parse_kv_type(session->cache_type_k, &type_k) ||
         !parse_kv_type(session->cache_type_v, &type_v)) {
         throw_illegal_state(env, "LlamaCppEngine: неизвестный сохранённый KV-cache type");
         return -1;
+    }
+    if (session->threads == threads && session->threads_batch == prefill_threads &&
+        session->batch_size == batch && session->micro_batch_size == micro_batch &&
+        session->context_tokens == context &&
+        session->flash_attention == (flash_attention == JNI_TRUE)) {
+        return 0;
     }
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(context);
