@@ -346,7 +346,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     "Llamatik" -> "same-as-decode"
                     else -> "backend-managed"
                 }
-                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvCacheReuseActive}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
+                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvContinuationApiUsedLastTurn}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
