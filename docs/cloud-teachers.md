@@ -16,7 +16,7 @@ Provider defaults are examples, not a promise that a model remains available on 
 
 ## Credentials
 
-API keys are stored in the app's encrypted Android preferences backed by Android Keystore. Keys are separated by provider ID. They are never committed to source control or included in crash diagnostics. Removing a key deletes its encrypted preference.
+API keys are stored in the app's encrypted Android preferences backed by Android Keystore. Provider credentials are sent in authorization headers (including Gemini's `x-goog-api-key` header), never in request URLs. Keys are separated by provider ID. They are never committed to source control or included in crash diagnostics. Removing a key deletes its encrypted preference.
 
 The Settings screen includes a connection test. It sends only a fixed one-line test prompt to the selected provider. It does not send chat history.
 
