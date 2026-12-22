@@ -469,7 +469,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     }
 
     const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
-    if (max_tokens < 1 || max_tokens > context_size ||
+    if (max_tokens < 1 || max_tokens > 8192 ||
         top_k < 0 || !std::isfinite(temperature) || temperature < 0.0f ||
         !std::isfinite(top_p) || top_p < 0.0f || top_p > 1.0f) {
         throw_illegal_state(env, "LlamaCppEngine: некорректные параметры генерации");
