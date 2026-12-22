@@ -28,6 +28,8 @@ import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.MemoryEntity
+import com.nova.app.data.db.MemoryCandidateEntity
+import com.nova.app.ai.memory.NovaMemoryManager
 import com.nova.app.data.db.NovaDatabase
 import com.nova.app.network.GitHubClient
 import com.nova.app.ui.theme.ThemeMode
@@ -111,6 +113,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val database = NovaDatabase.get(app)
     private val dao = database.chatDao()
     private val messageStore = com.nova.app.data.db.ConversationMessageStore(database, dao)
+    private val memoryManager = NovaMemoryManager(database)
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
@@ -183,6 +186,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val githubState: StateFlow<GitHubUiState> = _githubState
 
     val memories: StateFlow<List<MemoryEntity>> = dao.observeMemory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memoryCandidates: StateFlow<List<MemoryCandidateEntity>> = memoryManager.candidates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
@@ -630,9 +636,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _error.value = null
         _busy.value = true
         val lower = content.lowercase()
-        listOf("запомни:", "remember:")
+        val explicitRememberPrefix = listOf("запомни:", "remember:")
             .firstOrNull { lower.startsWith(it) }
-            ?.let { prefix -> rememberFact(content.drop(prefix.length)) }
+        explicitRememberPrefix?.let { prefix -> rememberFact(content.drop(prefix.length)) }
         viewModelScope.launch {
             try {
                 var convId = _currentConversationId.value
@@ -661,6 +667,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 check(userMessageSaved) {
                     "Диалог был удалён до сохранения сообщения. Отправьте запрос ещё раз."
+                }
+                if (explicitRememberPrefix == null && memoryManager.suggestFromUserMessage(content)) {
+                    aiLayerCoordinator.synchronizeLocalState()
                 }
                 generateReply(cid)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -737,12 +746,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val fact = rawFact.trim().removePrefix(":").trim()
         if (fact.isBlank()) return
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.insertMemory(MemoryEntity(fact = fact.take(500), createdAt = now, updatedAt = now))
-            aiLayerCoordinator.recordTrainingExample()
-            aiLayerCoordinator.synchronizeLocalState()
-            _error.value = "Запомнил локально: ${fact.take(120)}"
+            val saved = memoryManager.remember(fact)
+            if (saved) {
+                aiLayerCoordinator.recordTrainingExample()
+                aiLayerCoordinator.synchronizeLocalState()
+                _error.value = "Запомнил локально: ${fact.take(120)}"
+            } else {
+                _error.value = "Этот факт уже сохранён или не прошёл проверку безопасности."
+            }
         }
+    }
+
+    fun approveMemoryCandidate(candidateId: Long) {
+        viewModelScope.launch {
+            val approved = memoryManager.approve(candidateId)
+            if (approved) {
+                aiLayerCoordinator.recordTrainingExample()
+                aiLayerCoordinator.synchronizeLocalState()
+                _error.value = "Воспоминание добавлено в локальную память."
+            }
+        }
+    }
+
+    fun rejectMemoryCandidate(candidateId: Long) {
+        viewModelScope.launch { memoryManager.reject(candidateId) }
     }
 
     fun deleteMemory(memoryId: Long) {
@@ -751,8 +778,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMemory() {
         viewModelScope.launch {
-            dao.clearMemory()
-            _error.value = "Локальная память очищена"
+            memoryManager.clear()
+            _error.value = "Локальная память и предложения очищены"
         }
     }
 
@@ -951,12 +978,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
-        val facts = dao.getMemory().map { it.fact }.filter { it.isNotBlank() }
+        val query = history.lastOrNull { it.first == "user" }?.second.orEmpty()
+        val facts = memoryManager.relevantFacts(query)
         if (facts.isEmpty()) return history
         val context = buildString {
-            append("Проверенная локальная память пользователя. Используй её только как контекст, " +
-                "не выдумывай новые факты:\n")
-            facts.forEach { append("- ").append(it).append('\n') }
+            append("Проверенная локальная память пользователя. Используй только релевантные факты " +
+                "как контекст; если факт не относится к вопросу, игнорируй его. Не выдумывай новые факты:\\n")
+            facts.forEach { append("- ").append(it).append('\\n') }
         }
         return listOf("system" to context) + history
     }
