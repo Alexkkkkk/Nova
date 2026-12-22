@@ -108,6 +108,7 @@ docs/                   Документация, тестирование и и
 ### Документация
 
 - [Автономное саморазвитие: политика, фоновый цикл и ограничения](docs/self-development.md)
+- [Облачные AI-учителя: подключение и границы приватности](docs/cloud-teachers.md)
 - [Локальные backend, llama.cpp pin, model integrity и ограничения](docs/llamacpp-engine.md)
 - [Чек-лист тестирования на устройствах](docs/device-testing.md)
 - [Политика безопасности](SECURITY.md)
