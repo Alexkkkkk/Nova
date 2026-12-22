@@ -12,19 +12,24 @@
   "dialogues": 309,
   "sources": [
     {
+      "source": "README.md",
+      "sha256": "45257a24d94db98f3aef5bac265862f7b28efb52a3ec163baf0e6a279cfeade2",
+      "chars": 11119
+    },
+    {
       "source": "CONTRIBUTING.md",
       "sha256": "060e1a85e33bbd9ba52170b0d60966df8c0d9dee44bffce78d758000d0ba4899",
       "chars": 3999
     },
     {
-      "source": "README.md",
-      "sha256": "56af4e1d4a54989282837a9e64868ad234089eff3b6911daf76c545b9f0c9b27",
-      "chars": 11031
-    },
-    {
       "source": "SECURITY.md",
       "sha256": "37da04f7f91d172a49f4af8b1484b217d54bf523173115029a2ffab4476cb485",
       "chars": 2622
+    },
+    {
+      "source": "training/README.md",
+      "sha256": "5ad16c177b16f7e3f44dd6e1059bdaa075612acc5c6996026878a97facf3bb7a",
+      "chars": 3947
     },
     {
       "source": "ai-local/README.md",
@@ -93,7 +98,7 @@
     },
     {
       "source": "docs/local-self-learning.md",
-      "sha256": "e5b2d96414bf82cf83e7f6ed6471b66ac1ef6a2ab522e5b8728866443738dccb",
+      "sha256": "c73a4eb6cdb371b7483fc59a5214181af0999b3422f44ff2049446cff060b6f3",
       "chars": 4122
     },
     {
@@ -138,13 +143,8 @@
     },
     {
       "source": "docs/self-development.md",
-      "sha256": "ccb5844af5855b18af860f176630cd4c04580b1f505af0741f6822119ce4fc73",
+      "sha256": "9fb1a9c51a14367db9b706c8c19fc99eebdd620c4ff3e543df34d89f2d89e658",
       "chars": 1837
-    },
-    {
-      "source": "training/README.md",
-      "sha256": "5ad16c177b16f7e3f44dd6e1059bdaa075612acc5c6996026878a97facf3bb7a",
-      "chars": 3947
     }
   ],
   "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"
