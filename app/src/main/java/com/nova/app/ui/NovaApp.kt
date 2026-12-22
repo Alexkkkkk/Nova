@@ -108,6 +108,8 @@ import com.nova.app.viewmodel.ChatViewModel
 import com.nova.app.viewmodel.UiMessage
 import io.noties.markwon.Markwon
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1365,6 +1367,9 @@ private fun CloudProviderCredentialRow(
 ) {
     var apiKey by remember(providerId) { mutableStateOf("") }
     var saved by remember(providerId) { mutableStateOf(settings.hasCloudTeacherApiKey(providerId)) }
+    var testing by remember(providerId) { mutableStateOf(false) }
+    var testResult by remember(providerId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1396,13 +1401,52 @@ private fun CloudProviderCredentialRow(
                     settings.setCloudTeacherApiKey(providerId, apiKey)
                     apiKey = ""
                     saved = true
+                    testResult = null
                 }
             ) { Text("Сохранить ключ") }
+            if (saved) {
+                TextButton(
+                    enabled = !testing,
+                    onClick = {
+                        scope.launch {
+                            testing = true
+                            testResult = runCatching {
+                                val provider = com.nova.app.network.CloudTeacherProvider.fromId(providerId)
+                                    ?: error("Неизвестный провайдер")
+                                withContext(Dispatchers.IO) {
+                                    com.nova.app.network.CloudTeacherClient().complete(
+                                        provider = provider,
+                                        apiKey = settings.cloudTeacherApiKey(providerId),
+                                        messages = listOf(
+                                            com.nova.app.network.TeacherMessage(
+                                                "user",
+                                                "Ответь одним словом: OK"
+                                            )
+                                        ),
+                                        maxOutputTokens = 16
+                                    )
+                                }
+                            }.fold(
+                                onSuccess = { "Подключение работает: " + it.take(80) },
+                                onFailure = { "Ошибка подключения: " + (it.message ?: "неизвестная ошибка") }
+                            )
+                            testing = false
+                        }
+                    }
+                ) { Text(if (testing) "Проверка…" else "Проверить ключ") }
+            }
         }
         Text(
             if (saved) "Ключ сохранён локально в зашифрованном виде" else "Не подключён",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        testResult?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Подключение")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+        }
     }
 }
