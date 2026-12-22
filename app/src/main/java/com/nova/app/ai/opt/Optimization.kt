@@ -106,8 +106,58 @@ data class BenchmarkResult(
         get() = if (pssKb > 0 && pssBeforeKb > 0) pssKb - pssBeforeKb else 0
 }
 
-/** Deterministic policy: reject unsafe runs, then prefer latency without a large regression. */
+/**
+ * Comparable multi-objective measurements. Callers must populate these from the actual
+ * backend; estimated token counts and end-of-run PSS must not be presented as exact/peak.
+ */
+data class PerformanceScore(
+    val ttftMs: Long,
+    val prefillTokensPerSecond: Double,
+    val decodeTokensPerSecond: Double,
+    val peakPssKb: Long,
+    val qualityScore: Double,
+    val thermalStatus: Int,
+    val ttftIsCallbackProxy: Boolean = false
+) {
+    init {
+        require(ttftMs >= 0)
+        require(prefillTokensPerSecond >= 0.0 && prefillTokensPerSecond.isFinite())
+        require(decodeTokensPerSecond >= 0.0 && decodeTokensPerSecond.isFinite())
+        require(peakPssKb >= 0)
+        require(qualityScore in 0.0..1.0)
+    }
+}
+
 object OptimizationAdvisor {
+    /**
+     * Select only candidates that preserve quality, stay inside memory/thermal limits,
+     * and meet the TTFT ceiling. Short prompts optimize TTFT; longer prompts optimize
+     * decode throughput after prefill feasibility has been established.
+     */
+    fun choosePerformance(
+        baseline: PerformanceScore,
+        candidates: List<PerformanceScore>,
+        memoryBudgetKb: Long,
+        ttftLimitMs: Long,
+        shortQuery: Boolean
+    ): PerformanceScore? {
+        require(memoryBudgetKb > 0)
+        require(ttftLimitMs >= 0)
+        val acceptable = candidates.filter {
+            it.qualityScore >= baseline.qualityScore &&
+                it.peakPssKb in 1..memoryBudgetKb &&
+                it.thermalStatus < 4 &&
+                it.ttftMs <= ttftLimitMs
+        }
+        return if (shortQuery) {
+            acceptable.minWithOrNull(compareBy<PerformanceScore> { it.ttftMs }
+                .thenByDescending { it.decodeTokensPerSecond })
+        } else {
+            acceptable.maxWithOrNull(compareBy<PerformanceScore> { it.decodeTokensPerSecond }
+                .thenBy { it.ttftMs })
+        }
+    }
+
     fun candidatesForMemory(current: InferenceProfile): List<InferenceProfile> = listOf(
         current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true),
         current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true, context = 1024),
