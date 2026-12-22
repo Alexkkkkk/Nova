@@ -120,6 +120,7 @@ One JSON object per measured repetition:
     "output_tokens": null,
     "decode_ms": null,
     "decode_tokens_per_second": null,
+    "quality_score": null,
     "total_ms": null,
     "peak_pss_kb": null,
     "pss_sampling_interval_ms": 250
