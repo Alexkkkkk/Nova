@@ -122,7 +122,7 @@ data class BenchmarkResult(
 
 /**
  * Comparable multi-objective measurements. Callers must populate these from the actual
- * backend; estimated token counts and end-of-run PSS must not be presented as exact/peak.
+ * backend; estimated token counts and sampled PSS must not be presented as exact/continuous.
  */
 data class PerformanceScore(
     val ttftMs: Long,
@@ -247,7 +247,6 @@ class OptimizationAuditLogger(private val filesDir: File) {
         put("elapsedMs", result.elapsedMs); put("outputTokens", result.outputTokens)
         put("ttftMetric", "first_callback_chunk_proxy")
         put("outputTokenCountSource", "TokenEstimator.estimated")
-        put("pssMetric", "end_of_run_sample_not_peak")
         put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
         put("pssBeforeKb", result.pssBeforeKb); put("pssDeltaKb", result.pssDeltaKb)
         put("peakPssKb", result.peakPssKb)
