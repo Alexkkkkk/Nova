@@ -73,8 +73,9 @@ JNI controls do not imply independent Llamatik thread tuning.
   is not a substitute for peak PSS.
 - `thermal_before`, `thermal_after`: Android thermal status and headroom.
 - `fallback_reason`: null only when the requested backend actually remained active.
+- `quality_score`: measured task-quality score on a documented 0..1 rubric, using the same prompts and evaluator for baseline and candidate. If no quality score is available, automatic profile selection must reject the candidate.
 
-The current `BenchmarkRunner` reports estimated output tokens and a 250 ms sampled peak PSS.
+The legacy optimization selectors now require a measured quality score and reject missing scores or regressions. The current `BenchmarkRunner` does not yet produce a quality score; it reports estimated output tokens and a 250 ms sampled peak PSS.
 The output token count is not exact native token-ID telemetry, and 250 ms sampling can miss
 shorter-lived peaks. These limitations must remain explicit; do not claim exact token
 throughput or continuous peak-memory capture.
