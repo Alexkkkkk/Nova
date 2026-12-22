@@ -37,7 +37,7 @@ class UnifiedEngine(
     val backendFallbackReason: String? get() = litert?.fallbackReason
 
     val mtpEnabled: Boolean get() = llamatik?.mtpEnabled == true
-    val kvContinuationApiUsedLastTurn: Boolean get() = llamatik?.lastGenerationUsedKvReuse == true
+    val kvContinuationApiUsedLastTurn: Boolean get() = llamatik?.lastGenerationUsedKvContinuationApi == true
 
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
