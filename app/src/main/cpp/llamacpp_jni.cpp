@@ -511,6 +511,9 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     const auto prefill_started = std::chrono::steady_clock::now();
     int decoded = 0;
+    // Reuse the token-piece buffer across decode steps to avoid a heap
+    // allocation for every generated token.
+    std::vector<char> piece(256);
     while (decoded < generation_limit && !session->cancel_generation.load()) {
         const int decode_status = llama_decode(session->ctx, batch);
         if (decode_status != 0) {
@@ -536,7 +539,6 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             break;
         }
 
-        std::vector<char> piece(256);
         int piece_len = llama_token_to_piece(
             session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
         if (piece_len < 0) {
