@@ -43,7 +43,8 @@ data class RuntimeSnapshot(
     val backend: String? = null,
     val mtpEnabled: Boolean = false,
     val optimizationProfile: String = "SAFE_BASELINE",
-    val pssKb: Long = 0
+    val pssKb: Long = 0,
+    val backendFallbackReason: String? = null
 )
 
 /**
@@ -235,13 +236,14 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 backend = engine.backendName,
                 mtpEnabled = engine.mtpEnabled,
                 optimizationProfile = appliedProfile,
+                backendFallbackReason = engine.backendFallbackReason,
                 pssKb = MemoryMetrics.currentPssKb(context)
             )
             _state.value = LocalAiState.Ready(spec)
             RuntimeDiagnostics.mark(
                 context,
                 "ready:${engine.backendName ?: "native"}",
-                "native runtime ready; profile=${thermal.deviceProfile}; optimizationProfile=$appliedProfile; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}; maxTokens=${effectiveInference.maxTokens}; context=${effectiveInference.contextTokens}; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
+                "native runtime ready; profile=${thermal.deviceProfile}; optimizationProfile=$appliedProfile; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}; maxTokens=${effectiveInference.maxTokens}; context=${effectiveInference.contextTokens}; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; backendFallbackReason=${engine.backendFallbackReason ?: "none"}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
                 file.absolutePath,
                 safeContext
             )
