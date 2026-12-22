@@ -934,11 +934,24 @@ fun SettingsDialog(
                     }
                 }
                 Text(
-                    "Внешние AI-провайдеры отключены. Nova работает только с собственным " +
-                        "AI-слоем на устройстве и не отправляет сообщения в интернет.",
+                    "Облачные учителя подключаются отдельно. API-ключи хранятся в зашифрованном Android Keystore-хранилище. " +
+                        "Сами по себе ключи не включают отправку истории чатов: передача данных должна запускаться отдельным действием.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val cloudSettings = remember(context) { com.nova.app.data.SettingsRepository.get(context) }
+                Text("Облачные AI-провайдеры", style = MaterialTheme.typography.titleSmall)
+                listOf(
+                    "openai" to "OpenAI",
+                    "gemini" to "Google Gemini",
+                    "anthropic" to "Anthropic Claude",
+                    "deepseek" to "DeepSeek",
+                    "qwen" to "Qwen",
+                    "grok" to "xAI Grok",
+                    "mistral" to "Mistral"
+                ).forEach { (providerId, title) ->
+                    CloudProviderCredentialRow(providerId, title, cloudSettings)
+                }
                 Text(
                     "Собственный AI-слой",
                     style = MaterialTheme.typography.titleSmall,
@@ -1341,4 +1354,55 @@ fun GitHubPublishDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
 private fun codeFromAssistantReply(reply: String): String {
     val blocks = Regex("(?s)```[^\\n]*\\n(.*?)\\n```").findAll(reply.trim()).toList()
     return if (blocks.size == 1) blocks.single().groupValues[1] else reply
+}
+
+
+@Composable
+private fun CloudProviderCredentialRow(
+    providerId: String,
+    title: String,
+    settings: com.nova.app.data.SettingsRepository
+) {
+    var apiKey by remember(providerId) { mutableStateOf("") }
+    var saved by remember(providerId) { mutableStateOf(settings.hasCloudTeacherApiKey(providerId)) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it.take(512) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            placeholder = { Text(if (saved) "Ключ сохранён · введите новый для замены" else "API-ключ") },
+            label = { Text("Секретный ключ") }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            if (saved) {
+                TextButton(onClick = {
+                    settings.clearCloudTeacherApiKey(providerId)
+                    apiKey = ""
+                    saved = false
+                }) { Text("Удалить ключ") }
+            }
+            TextButton(
+                enabled = apiKey.isNotBlank(),
+                onClick = {
+                    settings.setCloudTeacherApiKey(providerId, apiKey)
+                    apiKey = ""
+                    saved = true
+                }
+            ) { Text("Сохранить ключ") }
+        }
+        Text(
+            if (saved) "Ключ сохранён локально в зашифрованном виде" else "Не подключён",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
