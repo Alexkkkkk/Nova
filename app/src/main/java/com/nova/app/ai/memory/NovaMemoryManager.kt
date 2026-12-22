@@ -150,10 +150,11 @@ object MemoryRetriever {
         maxTokens: Int = 180
     ): List<String> {
         if (maxFacts <= 0 || maxTokens <= 0) return emptyList()
+        val queryTokens = MemoryRanker.tokens(query)
         val ranked = memories
             .map { it.fact.trim() to MemoryRanker.score(it.fact, query) }
-            .filter { it.first.isNotBlank() }
-            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.length })
+            .filter { it.first.isNotBlank() && (queryTokens.isEmpty() || it.second > 0) }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second })
         val selected = mutableListOf<String>()
         var usedTokens = 0
         for ((fact, _) in ranked) {
