@@ -90,7 +90,7 @@ fi
 if [[ -f "$VERIFY_FILE" ]]; then
   cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
 else
-  printf '%s\\n' "No committed Gradle verification-metadata.xml exists; no verification policy was generated or modified." \
+  printf '%s\n' "No committed Gradle verification-metadata.xml exists; no verification policy was generated or modified." \
     > "$OUT_DIR/verification-metadata-note.txt"
 fi
 
