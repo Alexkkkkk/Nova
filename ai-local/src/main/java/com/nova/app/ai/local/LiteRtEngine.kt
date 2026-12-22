@@ -42,13 +42,24 @@ class LiteRtEngine(
     var usingGpu: Boolean = false
         private set
 
+    /** Причина перехода на CPU; null означает, что fallback не происходил. */
+    var fallbackReason: String? = null
+        private set
+
+    private var lastInitError: String? = null
+
     val isLoaded: Boolean get() = conversation != null
 
     suspend fun load(modelPath: String, useGpu: Boolean = true): Boolean =
         withContext(Dispatchers.IO) {
             closeQuietly()
-            val gpuOk = if (useGpu) create(modelPath, gpu = true) else false
-            if (gpuOk) true else create(modelPath, gpu = false)
+            fallbackReason = null
+            lastInitError = null
+            if (!useGpu) return@withContext create(modelPath, gpu = false)
+            if (create(modelPath, gpu = true)) return@withContext true
+
+            fallbackReason = lastInitError ?: "GPU initialization failed"
+            create(modelPath, gpu = false)
         }
 
     private fun create(modelPath: String, gpu: Boolean): Boolean {
@@ -67,7 +78,8 @@ class LiteRtEngine(
             conversation = conv
             usingGpu = gpu
             true
-        }.getOrElse {
+        }.getOrElse { error ->
+            lastInitError = "${error.javaClass.simpleName}: ${error.message ?: "no details"}"
             closeQuietly()
             false
         }
