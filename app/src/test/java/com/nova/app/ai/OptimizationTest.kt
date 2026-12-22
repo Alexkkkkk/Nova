@@ -24,8 +24,22 @@ class OptimizationTest {
         first: Long,
         elapsed: Long,
         lowMemory: Boolean = false,
-        fallback: String? = null
-    ) = BenchmarkResult(profile, first, elapsed, 32, lowMemory, fallback)
+        fallback: String? = null,
+        qualityScore: Double? = 1.0
+    ) = BenchmarkResult(profile, first, elapsed, 32, lowMemory, fallback, qualityScore = qualityScore)
+
+    @Test fun profileSelectionRequiresMeasuredQualityAndRejectsRegressions() {
+        val profile = InferenceProfile.SAFE_BASELINE
+        val unscoredBaseline = BenchmarkResult(profile, 100, 200, 20)
+        val scoredCandidate = result(profile, 80, 190, qualityScore = 0.99)
+        assertNull(OptimizationAdvisor.choose(unscoredBaseline, listOf(scoredCandidate)))
+        assertNull(OptimizationAdvisor.chooseForMemory(unscoredBaseline, listOf(scoredCandidate)))
+
+        val baseline = result(profile, 100, 200, qualityScore = 0.95)
+        val regressed = result(profile, 80, 190, qualityScore = 0.94)
+        assertNull(OptimizationAdvisor.choose(baseline, listOf(regressed)))
+        assertNull(OptimizationAdvisor.chooseForMemory(baseline, listOf(regressed)))
+    }
 
     @Test fun choosesFastestWithinElapsedBudget() {
         val base = result(InferenceProfile.SAFE_BASELINE, 35_000, 45_000)
