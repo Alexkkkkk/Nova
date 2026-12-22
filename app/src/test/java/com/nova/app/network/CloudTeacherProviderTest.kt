@@ -3,6 +3,7 @@ package com.nova.app.network
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CloudTeacherProviderTest {
@@ -19,6 +20,23 @@ class CloudTeacherProviderTest {
     fun providerLookupRejectsUnknownIds() {
         assertNull(CloudTeacherProvider.fromId("unknown"))
         assertNull(CloudTeacherProvider.fromId(""))
+    }
+
+    @Test
+    fun geminiCredentialIsSentInHeaderAndNeverInUrl() {
+        val request = CloudTeacherClient().geminiRequest(
+            CloudTeacherProvider.GEMINI,
+            "test-secret",
+            listOf(TeacherMessage("user", "hello")),
+            CloudTeacherProvider.GEMINI.defaultModel,
+            128
+        )
+        assertNull(request.url.queryParameter("key"))
+        assertEquals("test-secret", request.header("x-goog-api-key"))
+        assertEquals(
+            "/v1beta/models/gemini-2.5-flash:generateContent",
+            request.url.encodedPath
+        )
     }
 
     @Test
