@@ -110,8 +110,13 @@ fi
   echo "## Exact Llamatik artifact checksum"
   cat "$OUT_DIR/llamatik-artifact.txt"
   echo
-  echo "## SHA-256 of generated Gradle verification metadata"
-  sha256sum "$OUT_DIR/verification-metadata.xml"
+  if [[ -f "$OUT_DIR/verification-metadata.xml" ]]; then
+    echo "## SHA-256 of existing Gradle verification metadata"
+    sha256sum "$OUT_DIR/verification-metadata.xml"
+  else
+    echo "## Gradle verification metadata"
+    cat "$OUT_DIR/verification-metadata-note.txt"
+  fi
 } > "$OUT_DIR/provenance.txt"
 
 if [[ ! -f "$APK" ]]; then
