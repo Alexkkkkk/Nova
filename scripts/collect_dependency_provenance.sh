@@ -8,7 +8,20 @@ mkdir -p "$OUT_DIR"
 
 # Evidence collection must not modify Gradle's dependency-verification policy.
 INIT_SCRIPT="$(mktemp)"
-cleanup() { rm -f "$INIT_SCRIPT"; }
+VERIFY_BACKUP=""
+if [[ -f "$VERIFY_FILE" ]]; then
+  VERIFY_BACKUP="$(mktemp)"
+  cp "$VERIFY_FILE" "$VERIFY_BACKUP"
+fi
+cleanup() {
+  rm -f "$INIT_SCRIPT"
+  if [[ -n "$VERIFY_BACKUP" ]]; then
+    cp "$VERIFY_BACKUP" "$VERIFY_FILE"
+    rm -f "$VERIFY_BACKUP"
+  else
+    rm -f "$VERIFY_FILE"
+  fi
+}
 trap cleanup EXIT
 
 cat > "$INIT_SCRIPT" <<'GROOVY'
@@ -87,7 +100,7 @@ GROOVY
 
 # Resolve the dependency graph and checksum in one Gradle invocation.
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
-  ./gradlew --no-daemon -I "$INIT_SCRIPT" \
+  ./gradlew --no-daemon --write-verification-metadata sha256 -I "$INIT_SCRIPT" \
   :app:dependencies --configuration debugRuntimeClasspath \
   :app:assembleDebug :writeLlamatikArtifactChecksum \
   > "$OUT_DIR/gradle-dependency-graph.txt"
@@ -96,12 +109,15 @@ if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
   echo "Resolved Llamatik artifact checksum was not written" >&2
   exit 1
 fi
-if [[ -f "$VERIFY_FILE" ]]; then
-  cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
-else
-  printf '%s\n' "No committed Gradle verification-metadata.xml exists; no verification policy was generated or modified." \
-    > "$OUT_DIR/verification-metadata-note.txt"
+if [[ ! -s "$VERIFY_FILE" ]]; then
+  echo "Gradle did not generate verification-metadata.xml" >&2
+  exit 1
 fi
+if ! grep -q 'com.llamatik' "$VERIFY_FILE"; then
+  echo "Generated Gradle verification metadata does not contain the resolved Llamatik module" >&2
+  exit 1
+fi
+cp "$VERIFY_FILE" "$OUT_DIR/verification-metadata.xml"
 
 {
   echo "# Nova dependency provenance"
@@ -127,13 +143,8 @@ fi
   echo "The workflow checks out the release tag with recursive submodules, runs :core:assembleRelease, and publishes to Sonatype using the configured signing key."
   echo "No upstream SLSA/in-toto attestation or published source-to-AAR digest was found in the release workflow; do not claim byte-for-byte source-to-binary verification."
   echo
-  if [[ -f "$OUT_DIR/verification-metadata.xml" ]]; then
-    echo "## SHA-256 of existing Gradle verification metadata"
-    sha256sum "$OUT_DIR/verification-metadata.xml"
-  else
-    echo "## Gradle verification metadata"
-    cat "$OUT_DIR/verification-metadata-note.txt"
-  fi
+  echo "## SHA-256 of generated Gradle verification metadata (evidence only; not committed)"
+  sha256sum "$OUT_DIR/verification-metadata.xml"
 } > "$OUT_DIR/provenance.txt"
 
 if [[ ! -f "$APK" ]]; then
