@@ -38,7 +38,10 @@ class UnifiedEngine(
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
         val file = ModelManager(context).modelFile(spec)
-        if (!file.isFile) return false
+        if (!file.isFile) {
+            lastLoadError = "Файл модели не найден: ${file.absolutePath}"
+            return false
+        }
         return loadFile(file.absolutePath, spec, useGpu)
     }
 
@@ -53,7 +56,6 @@ class UnifiedEngine(
         batchSizeOverride: Int? = null
     ): Boolean {
         lastLoadError = null
-        closeActive()
         val file = File(path)
         if (!file.isFile) {
             lastLoadError = "Файл модели не найден: $path"
@@ -90,8 +92,15 @@ class UnifiedEngine(
                     )
                 )
                 if (ok) {
+                    // Commit the candidate only after it is fully initialized.
+                    // Keep the previous runtime alive if validation or loading fails.
+                    val previousLlamatik = llamatik
+                    val previousLiteRt = litert
                     llamatik = engine
+                    litert = null
                     active = spec
+                    previousLlamatik?.close()
+                    previousLiteRt?.close()
                 } else {
                     lastLoadError = "Llamatik не смог загрузить GGUF: ${engine.lastError ?: "нативная библиотека не загрузилась (ABI) или недостаточно RAM"}"
                     engine.close()
@@ -102,8 +111,14 @@ class UnifiedEngine(
                 val engine = LiteRtEngine(systemPrompt)
                 val ok = engine.load(path, useGpu = useGpu)
                 if (ok) {
+                    // Swap only after GPU/CPU initialization has completed.
+                    val previousLlamatik = llamatik
+                    val previousLiteRt = litert
                     litert = engine
+                    llamatik = null
                     active = spec
+                    previousLlamatik?.close()
+                    previousLiteRt?.close()
                 } else {
                     lastLoadError = "LiteRT-LM не смог открыть модель: GPU и CPU backend недоступны или не хватает RAM"
                     engine.close()
