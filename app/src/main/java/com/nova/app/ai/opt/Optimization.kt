@@ -104,7 +104,9 @@ data class BenchmarkResult(
     val pssBeforeKb: Long = 0,
     val peakPssKb: Long = 0,
     val thermalStatusStart: Int = 0,
-    val thermalStatusEnd: Int = 0
+    val thermalStatusEnd: Int = 0,
+    val thermalHeadroomStart: Float? = null,
+    val thermalHeadroomEnd: Float? = null
 ) {
     /** Time to first callback chunk; a proxy until native token timestamps are wired. */
     val ttftMs: Long get() = firstChunkMs
@@ -251,6 +253,8 @@ class OptimizationAuditLogger(private val filesDir: File) {
         put("peakPssKb", result.peakPssKb)
         put("pssMetric", if (result.peakPssKb > 0) "sampled_peak_250ms" else "end_of_run_sample_not_peak")
         put("thermalStatusStart", result.thermalStatusStart); put("thermalStatusEnd", result.thermalStatusEnd)
+        result.thermalHeadroomStart?.let { put("thermalHeadroomStart", it) }
+        result.thermalHeadroomEnd?.let { put("thermalHeadroomEnd", it) }
         result.fallbackReason?.let { put("fallbackReason", it) }
     }
 
