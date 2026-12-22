@@ -879,6 +879,7 @@ fun SettingsDialog(
     val localModelPath by vm.localModelPath.collectAsState()
     val githubState by vm.githubState.collectAsState()
     val memories by vm.memories.collectAsState()
+    val memoryCandidates by vm.memoryCandidates.collectAsState()
     val aiLayers by vm.aiLayers.collectAsState()
     val runtimeSnapshot by vm.runtimeSnapshot.collectAsState()
     val optimizationState by vm.optimizationState.collectAsState()
@@ -1021,7 +1022,54 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    "Nova предлагает запомнить важные предпочтения и долгосрочные сведения. " +
+                        "Ничего из предложений не попадёт в память без вашего подтверждения.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (memoryCandidates.isNotEmpty()) {
+                    Text("Ожидают подтверждения: ${memoryCandidates.size}", style = MaterialTheme.typography.titleSmall)
+                    memoryCandidates.forEach { candidate ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(candidate.fact, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Уверенность эвристики: ${(candidate.confidence * 100).toInt()}% · требуется ваше решение",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { vm.approveMemoryCandidate(candidate.id) }) {
+                                        Text("Запомнить")
+                                    }
+                                    TextButton(onClick = { vm.rejectMemoryCandidate(candidate.id) }) {
+                                        Text("Не запоминать")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Text("Сохранено фактов: ${memories.size}", style = MaterialTheme.typography.bodySmall)
+                memories.forEach { memory ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            memory.fact,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = { vm.deleteMemory(memory.id) }) {
+                            Text("Удалить")
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
