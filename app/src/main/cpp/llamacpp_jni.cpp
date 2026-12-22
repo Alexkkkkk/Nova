@@ -16,6 +16,7 @@
 #include <chrono>
 #include <atomic>
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <string>
