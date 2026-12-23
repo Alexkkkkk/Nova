@@ -86,7 +86,7 @@ jobs:
               '',
               'Проверьте первый упавший шаг и исправьте первопричину.',
               'Ошибки Pull Request отслеживаются в самом PR и не создают дублирующие Issues.',
-            ].join('\\n');
+            ].join('\n');
 
             try {
               await github.rest.issues.getLabel({ owner, repo, name: 'ci' });
