@@ -1,8 +1,11 @@
 name: PR Readiness and Auto Adaptation Report
 
 on:
-  push:
-    branches: [main]
+  # Refresh reports after required CI finishes, not immediately on every main
+  # push while checks are still pending.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
