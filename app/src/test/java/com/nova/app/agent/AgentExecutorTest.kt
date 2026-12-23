@@ -1,6 +1,8 @@
 package com.nova.app.agent
 
 import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -45,6 +47,32 @@ class AgentExecutorTest {
         val result = runCatching { executor.run("cat ../../private.txt") }
         assertTrue(result.isFailure)
     }
+    @Test
+    fun rejectsSymbolicLinksOutsideWorkspace() = runBlocking {
+        val root = temporaryFolder.newFolder("workspace")
+        val outside = temporaryFolder.newFile("outside-secret.txt").apply { writeText("secret") }
+        Files.createSymbolicLink(File(root, "linked-secret.txt").toPath(), outside.toPath())
+
+        val result = runCatching { AgentExecutor(root).run("cat linked-secret.txt") }
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun rejectsGrepOptionsThatReadExternalFilesOrFollowSymlinks() = runBlocking {
+        val executor = AgentExecutor(temporaryFolder.newFolder("workspace"))
+        val commands = listOf(
+            "grep --file=patterns.txt secret",
+            "grep -f patterns.txt secret",
+            "grep --exclude-from=ignore.txt secret file.txt",
+            "grep -R secret .",
+            "grep -r secret ."
+        )
+
+        commands.forEach { command ->
+            assertTrue("Expected sandbox to reject: $command", runCatching { executor.run(command) }.isFailure)
+        }
+    }
+
     @Test
     fun rejectsPathsHiddenInsideOptions() = runBlocking {
         val executor = AgentExecutor(temporaryFolder.newFolder("workspace"))

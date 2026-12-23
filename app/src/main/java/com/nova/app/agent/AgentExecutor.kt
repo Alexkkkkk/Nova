@@ -29,13 +29,12 @@ class AgentExecutor(private val root: File) {
             require(executable in ALLOWED_COMMANDS) {
                 "Команда '$executable' запрещена. Разрешены: ${ALLOWED_COMMANDS.sorted().joinToString(", ")}."
             }
-            validateArguments(args.drop(1))
-
             if (!root.exists() && !root.mkdirs()) {
                 error("Не удалось создать рабочую папку Nova.")
             }
             val workspace = root.canonicalFile
             require(workspace.isDirectory) { "Рабочий путь Nova не является папкой." }
+            validateArguments(args.drop(1), executable, workspace)
 
             val process = ProcessBuilder(args)
                 .directory(workspace)
@@ -107,18 +106,46 @@ class AgentExecutor(private val root: File) {
         return args
     }
 
-    private fun validateArguments(arguments: List<String>) {
+    private fun validateArguments(arguments: List<String>, executable: String, workspace: File) {
+        if (executable == "grep") {
+            // These options read an extra file or recursively follow directory trees.
+            // They are unnecessary for the read-only diagnostic surface and complicate
+            // workspace containment, especially when paths are symbolic links.
+            val unsafeGrepOptions = arguments.any { arg ->
+                arg == "-f" || arg.startsWith("-f") ||
+                    arg == "--file" || arg.startsWith("--file=") ||
+                    arg == "--exclude-from" || arg.startsWith("--exclude-from=") ||
+                    arg in setOf("-r", "-R", "--recursive", "--dereference-recursive")
+            }
+            require(!unsafeGrepOptions) {
+                "Файловые и рекурсивные опции grep запрещены в песочнице Nova."
+            }
+        }
+
+        val workspacePath = workspace.canonicalPath
+        val workspacePrefix = workspacePath + File.separator
         for (arg in arguments) {
             require(arg.length <= MAX_ARGUMENT_CHARS) { "Аргумент слишком длинный." }
             // Prevent path traversal and absolute-path reads outside the workspace.
             if (arg.startsWith("-")) {
-                // Options such as grep --file=/absolute/path must not bypass path checks.
                 require(!arg.contains('/') && !arg.contains("..")) {
                     "Пути в параметрах команд запрещены."
                 }
             } else if (arg.contains('/') || arg == "." || arg == "..") {
                 require(!arg.startsWith("/") && arg.split('/').none { it == ".." }) {
                     "Доступ разрешён только к файлам внутри рабочей папки Nova."
+                }
+            }
+
+            // Lexical path checks do not stop a workspace symlink pointing outside.
+            // Resolve every existing positional path before ProcessBuilder can open it.
+            if (!arg.startsWith("-")) {
+                val candidate = File(workspace, arg)
+                if (candidate.exists() || java.nio.file.Files.isSymbolicLink(candidate.toPath())) {
+                    val resolvedPath = candidate.canonicalPath
+                    require(resolvedPath == workspacePath || resolvedPath.startsWith(workspacePrefix)) {
+                        "Символические ссылки за пределы рабочей папки Nova запрещены."
+                    }
                 }
             }
         }
