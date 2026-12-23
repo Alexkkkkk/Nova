@@ -383,7 +383,7 @@ fun NovaApp(
                                 )
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    text = "Nova автоматически ищет в интернете перед каждым обычным ответом; модель работает локально.",
+                                    text = "Nova ищет в интернете перед каждым обычным ответом: текст сообщения отправляется DuckDuckGo, модель работает локально.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
