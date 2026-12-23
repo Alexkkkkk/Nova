@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 326,
+  "dialogues": 331,
   "sources": [
     {
       "source": "README.md",
@@ -155,6 +155,11 @@
       "source": "docs/self-development.md",
       "sha256": "9fb1a9c51a14367db9b706c8c19fc99eebdd620c4ff3e543df34d89f2d89e658",
       "chars": 1837
+    },
+    {
+      "source": "docs/web-search.md",
+      "sha256": "aea348c02ff1e6569832df714b10527241a806a0612533d525396f0d98c2e998",
+      "chars": 1701
     }
   ],
   "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"
