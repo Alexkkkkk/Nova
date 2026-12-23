@@ -21,8 +21,10 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: nova-branch-sync-${{ github.event.pull_request.number || 'scheduled' }}
-  cancel-in-progress: false
+  # A newer main push or PR update supersedes an older branch-sync scan.
+  # Scheduled and manual maintenance runs remain in their own lanes.
+  group: nova-branch-sync-${{ github.event.pull_request.number || (github.event_name == 'push' && 'main' || github.event_name) }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   sync:
