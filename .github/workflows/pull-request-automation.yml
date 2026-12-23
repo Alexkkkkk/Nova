@@ -147,8 +147,3 @@ jobs:
               throw error;
             }
             }
-            for (const label of toRemove) {
-              await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label });
-              core.info(`labeler: removed ${label}`);
-            }
-            core.info(`labeler: ${paths.length} changed files, labels: ${wanted.join(', ') || 'none'}`);
