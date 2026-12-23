@@ -383,7 +383,7 @@ fun NovaApp(
                                 )
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    text = "Автономный режим: Nova использует только собственный AI-слой на устройстве.",
+                                    text = "Nova отвечает локальной моделью; интернет-поиск включается командой /search или просьбой найти информацию в интернете.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -443,7 +443,7 @@ fun NovaApp(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Напишите Nova… или /run команда") },
+                        placeholder = { Text("Напишите Nova… /search запрос /run команда") },
                         trailingIcon = {
                             IconButton(onClick = startVoiceInput) {
                                 Icon(
