@@ -27,7 +27,6 @@ data class AiLayerStatus(
 
 class AiLayerCoordinator(context: Context) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("nova_ai_layers", Context.MODE_PRIVATE)
     private val syncDir = File(app.filesDir, "ai-sync")
     private val _states = MutableStateFlow(initialStates())
     val states: StateFlow<List<AiLayerStatus>> = _states.asStateFlow()
