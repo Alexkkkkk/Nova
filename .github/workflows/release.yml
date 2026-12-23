@@ -9,8 +9,10 @@ permissions:
   contents: read
 
 concurrency:
+  # A newer main push supersedes an older verification-only run. Tag releases
+  # use distinct groups and are never cancelled by a later main push.
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   verify:
