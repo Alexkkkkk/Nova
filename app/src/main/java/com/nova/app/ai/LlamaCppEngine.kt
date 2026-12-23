@@ -12,6 +12,11 @@ import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.File
 
+/** Contract for a real local language-model inference engine. */
+interface AiEngine {
+    fun generate(messages: List<Pair<String, String>>): String
+}
+
 /**
  * Локальный движок на llama.cpp (GGUF) через JNI.
  *
@@ -80,11 +85,11 @@ class LlamaCppEngine(
 
         val file = modelFile
         if (libraryLoadError != null || file == null) {
-            lastFallbackReason = when {
+            lastFailureReason = when {
                 libraryLoadError != null -> "нативная библиотека недоступна: $libraryLoadError"
                 else -> "файл модели не найден: ${modelPath ?: "путь не задан"}"
             }
-            throw IllegalStateException(lastFailureReason)
+            throw IllegalStateException(lastFailureReason ?: "Native backend unavailable")
         }
 
         val prompt = LlamaPrompt.render(
@@ -239,7 +244,7 @@ class LlamaCppEngine(
                 handle, profile.cacheTypeK, profile.cacheTypeV,
                 profile.flashAttention, profile.useMmap
             ) == 0
-        }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
+        }.onFailure { lastFailureReason = it.message ?: it.javaClass.simpleName }
             .getOrDefault(false)
     }
 
@@ -250,7 +255,7 @@ class LlamaCppEngine(
             ensureHandle(modelFile!!)
             true
         }.onFailure {
-            lastFallbackReason = it.message ?: it.javaClass.simpleName
+            lastFailureReason = it.message ?: it.javaClass.simpleName
             Log.w(TAG, "Native session probe failed", it)
         }.onSuccess { lastFailureReason = null }.getOrDefault(false)
     }
