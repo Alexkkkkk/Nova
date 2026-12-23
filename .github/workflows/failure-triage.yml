@@ -14,6 +14,8 @@ on:
       - PR auto-merge after CI
       - Pull Request Labeler
       - Auto-assign PR author
+      - Actions Health Monitor
+      - Issue Triage and Activity
     types: [completed]
 
 permissions:
