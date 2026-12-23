@@ -205,7 +205,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             ensureBundledModel()
             autoStartBundledRuntime()
-            aiLayerCoordinator.refreshAutonomy(localRuntime.isReady())
+            aiLayerCoordinator.refreshModelStatus(localRuntime.isReady())
             aiLayerCoordinator.runHealthCheck(settings.localModelPath, localRuntime.isReady())
         }
     }
@@ -380,7 +380,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     settings.localModelPath = target.absolutePath
                     _localModelPath.value = target.absolutePath
                     RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
-                    _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
+                    _error.value = "Модель импортирована: ${target.name}. Проверьте запуск нативного runtime перед генерацией."
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
@@ -408,7 +408,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     settings.localModelPath = ""
                     _localModelPath.value = ""
                     bundledModelChecked = false
-                    _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+                    _error.value = "Импортированная модель отключена. Локальная генерация остановлена до выбора другой модели."
                     ensureBundledModel()
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -767,7 +767,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val saved = memoryManager.remember(fact)
             if (saved) {
-                aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 _error.value = "Запомнил локально: ${fact.take(120)}"
             } else {
