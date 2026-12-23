@@ -117,7 +117,6 @@ GROOVY
 # during task input snapshotting, not from inside the task action.
 ./gradlew --no-daemon \
   :app:dependencies --configuration debugRuntimeClasspath \
-  :app:assembleDebug \
   > "$OUT_DIR/gradle-dependency-graph.txt"
 
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
