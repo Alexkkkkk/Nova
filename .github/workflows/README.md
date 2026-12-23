@@ -32,8 +32,7 @@ This directory contains focused workflows governed by the repository-wide contra
 
 | Workflow | Trigger | Responsibility | Writes |
 |---|---|---|---|
-| `failure-triage.yml` | Completion of tracked workflows | One diagnostic issue per main-branch workflow; closes it after recovery | Issues |
-| `ci-auto-retry.yml` | Unified CI/release completion | Retry failed jobs once; never checks out PR code | Actions retry |
+| `workflow-run-ops.yml` | Completion of tracked workflows | Diagnose main-branch failures, close recovered reports, and retry eligible CI/release failures once | Issues, Actions retry |
 | `screenshot.yml` | `screenshot/nova-version` push | Build app in emulator and upload screenshots | Artifacts |
 | `train.yml` | Manual only | Train model and sync metrics to `live` | `live` branch, artifacts |
 
