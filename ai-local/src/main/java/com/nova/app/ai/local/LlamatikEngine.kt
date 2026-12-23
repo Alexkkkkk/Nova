@@ -53,9 +53,9 @@ class LlamatikEngine {
     val isLoaded: Boolean get() = loaded
     val mtpEnabled: Boolean get() = mtpActive
 
-    /** True when the last chat turn used Llamatik's prefix-matching KV continuation API. */
+    /** True when the last chat turn invoked the continuation API; actual KV reuse is not exposed. */
     @Volatile
-    var lastGenerationUsedKvContinuationApi: Boolean = false
+    var lastGenerationInvokedContinuationApi: Boolean = false
         private set
 
     /** Причина последней неудачной загрузки — для точного сообщения в UI. */
@@ -151,8 +151,14 @@ class LlamatikEngine {
             close(IllegalStateException("Модель Llamatik не загружена"))
             return@callbackFlow
         }
+        val additionalSystemContext = history
+            .filter { it.first == "system" && it.second.isNotBlank() }
+            .joinToString("\n\n") { it.second.trim() }
+        val effectiveSystem = listOf(system.trim(), additionalSystemContext)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
         val messages = buildList {
-            add("system" to system)
+            add("system" to effectiveSystem)
             history.filter { it.first != "system" && it.second.isNotBlank() }
                 .forEach { add(it.first to it.second) }
         }
@@ -163,7 +169,7 @@ class LlamatikEngine {
         val worker = launch(Dispatchers.IO) {
             try {
                 if (prompt != null) {
-                    lastGenerationUsedKvContinuationApi = true
+                    lastGenerationInvokedContinuationApi = true
                     LlamaBridge.generateContinueStream(prompt, object : GenStream {
                         override fun onDelta(text: String) {
                             if (text.isNotEmpty()) trySend(text)
@@ -172,13 +178,13 @@ class LlamatikEngine {
                         override fun onError(message: String): Unit { close(IllegalStateException(message)) }
                     })
                 } else {
-                    lastGenerationUsedKvContinuationApi = false
+                    lastGenerationInvokedContinuationApi = false
                     val last = history.lastOrNull { it.first == "user" }?.second.orEmpty()
                     val context = history.dropLast(1)
                         .filter { it.second.isNotBlank() && it.first != "system" }
                         .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
                     LlamaBridge.generateWithContextStream(
-                        system = system,
+                        system = effectiveSystem,
                         context = context,
                         user = last,
                         onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
@@ -187,7 +193,7 @@ class LlamatikEngine {
                     )
                 }
             } catch (error: Throwable) {
-                lastGenerationUsedKvContinuationApi = false
+                lastGenerationInvokedContinuationApi = false
                 close(error)
             }
         }
@@ -207,7 +213,7 @@ class LlamatikEngine {
         if (mtpActive) runCatching { LlamaBridge.shutdownMtp() }
         mtpActive = false
         loaded = false
-        lastGenerationUsedKvContinuationApi = false
+        lastGenerationInvokedContinuationApi = false
         runCatching { LlamaBridge.shutdown() }
     }
 
