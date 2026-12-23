@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   # Each CI SHA and each version tag gets an independent release lane.
-  group: release-${{ github.event.workflow_run.head_sha || github.ref }}
+  group: release-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: true
 
 jobs:
