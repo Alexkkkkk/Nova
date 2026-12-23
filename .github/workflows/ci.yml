@@ -192,23 +192,6 @@ jobs:
             echo "::error::The CodeQL Python scan must pass."
             exit 1
           fi
-  codeql:
-    name: CodeQL security analysis
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: [codeql-python, codeql-android]
-    if: \${{ always() }}
-    steps:
-      - name: Require both CodeQL scans to pass
-        env:
-          PYTHON_RESULT: \${{ needs.codeql-python.result }}
-          ANDROID_RESULT: \${{ needs.codeql-android.result }}
-        run: |
-          if [[ "$PYTHON_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
-            echo "::error::Python and Android Kotlin CodeQL scans must both pass."
-            exit 1
-          fi
-
   dependency-audit:
     name: Dependency vulnerability audit
     runs-on: ubuntu-latest
