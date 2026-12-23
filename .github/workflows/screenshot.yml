@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: nova-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   shot:
     name: Эмулятор и скриншоты
