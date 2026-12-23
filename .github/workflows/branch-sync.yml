@@ -85,7 +85,7 @@ jobs:
                 updated.push(`#${number}: synchronized with main`);
               } catch (error) {
                 const status = error.status;
-                const message = String(error.message || '');
+                const message = String(error.response?.data?.message || error.message || '');
                 if (status === 422 && /not behind|up to date|already up to date/i.test(message)) {
                   current.push(`#${number}: already up to date`);
                 } else if (status === 409 || /conflict/i.test(message)) {
