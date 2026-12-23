@@ -972,7 +972,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun generateLocally(history: List<Pair<String, String>>): String =
         jniOrFallback(
             PromptBudget.fitHistory(
-                enrichWithMemory(enrichExplicitGitHubLink(history)),
+                enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))),
                 promptBudgetForCurrentRuntime()
             )
         )
