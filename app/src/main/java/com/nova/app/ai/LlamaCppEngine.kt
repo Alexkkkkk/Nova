@@ -12,11 +12,6 @@ import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.File
 
-/** Contract for a real local language-model inference engine. */
-interface AiEngine {
-    fun generate(messages: List<Pair<String, String>>): String
-}
-
 /**
  * Локальный движок на llama.cpp (GGUF) через JNI.
  *
@@ -79,7 +74,7 @@ class LlamaCppEngine(
     val nativeAvailable: Boolean
         get() = libraryLoadError == null && modelFile != null
 
-    override fun generate(messages: List<Pair<String, String>>): String {
+    fun generate(messages: List<Pair<String, String>>): String {
         lastFailureReason = null
         require(messages.isNotEmpty()) { "Пустая история не может быть отправлена в модель" }
 
