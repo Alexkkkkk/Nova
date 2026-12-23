@@ -128,10 +128,26 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
             val thermal = ThermalScheduler(context).current()
             val requestedContext = profile?.context ?: thermal.contextTokens
-            RuntimeDiagnostics.mark(context, "initialize:memory-check", "calculating safe context", file.absolutePath, requestedContext)
-            val safeContext = MemoryGuard.fittingContext(context, spec, requestedContext)
-                ?: error("Модель не помещается даже при context=128: выберите меньшую модель")
-            val memory = MemoryGuard.decide(context, spec, safeContext)
+            val memoryFit = MemoryGuard.evaluate(context, spec, requestedContext)
+            RuntimeDiagnostics.mark(
+                context,
+                "initialize:memory-check",
+                memoryFit.diagnosticDetail(),
+                file.absolutePath,
+                memoryFit.selectedContext ?: requestedContext
+            )
+            val safeContext = memoryFit.selectedContext
+                ?: error(
+                    "Модель не помещается даже при context=128: " +
+                        "safe=${memoryFit.availability.safeAvailableBytes / 1_000_000} МБ; " +
+                        "нужно не менее ${memoryFit.minimumRequiredBytes / 1_000_000} МБ"
+                )
+            // Use the exact availability snapshot that selected safeContext;
+            // do not take a second, potentially different system-memory sample.
+            val memory = MemoryGuard.decide(
+                memoryFit.availability.safeAvailableBytes,
+                MemoryGuard.budget(spec, safeContext)
+            )
             _state.value = LocalAiState.Initializing
             // Для LiteRT-LM бюджет считается по фактическому размеру файла: KV-кэш
             // и веса уже упакованы внутри .litertlm.
