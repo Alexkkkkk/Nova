@@ -15,7 +15,8 @@ data class WebSearchResult(
 )
 
 /**
- * Automatic web search for each ordinary chat message.
+ * Explicit, privacy-conscious web search. Only an explicit command or request
+ * is sent to DuckDuckGo. Ordinary chat remains on-device.
  * No account, API key, chat history, or user credentials are sent.
  */
 class WebSearchClient(
@@ -132,27 +133,45 @@ class WebSearchClient(
     }
 }
 
-/** Builds a search query for every ordinary chat message; /search remains an optional prefix. */
+/** Only explicit user intent can send a query outside the device. */
 object WebSearchIntent {
     private val explicitPhrases = listOf(
-        "найди в интернете", "поищи в интернете", "поиск в интернете",
-        "проверь в интернете", "посмотри в интернете", "найди онлайн",
-        "search the web", "search online", "look up online", "look this up"
+        "найди в интернете", "поищи в интернете",
+        "проверь в интернете", "посмотри в интернете",
+        "найди онлайн", "поищи онлайн",
+        "search the web", "search online", "look up online",
+        "look this up", "find online"
+    )
+
+    private val negatedPhrases = listOf(
+        "не ищи в интернете", "не нужно искать в интернете",
+        "не надо искать в интернете", "не ищи онлайн",
+        "don't search the web", "do not search the web",
+        "don't search online", "do not search online"
     )
 
     fun queryFor(message: String): String? {
         val clean = message.trim()
-        if (clean.isBlank() || clean.equals("/search", ignoreCase = true)) return null
-        if (clean.startsWith("/search ", ignoreCase = true)) {
-            return clean.substringAfter(' ').trim().take(240).takeIf { it.isNotBlank() }
+        if (clean.isBlank()) return null
+
+        if (clean.startsWith("/search", ignoreCase = true)) {
+            if (clean.equals("/search", ignoreCase = true)) return null
+            if (!clean.startsWith("/search ", ignoreCase = true)) return null
+            return clean.substringAfter(' ').trim()
+                .take(MAX_QUERY_CHARS)
+                .takeIf { it.isNotBlank() }
         }
+
         val lower = clean.lowercase()
-        val phrase = explicitPhrases.firstOrNull { lower.contains(it) }
-        val query = if (phrase == null) clean else {
-            val index = lower.indexOf(phrase)
-            clean.removeRange(index, index + phrase.length)
-                .trim().trimStart(':', '-', ' ', ',', '—').ifBlank { clean }
-        }
-        return query.take(240).takeIf { it.isNotBlank() }
+        if (negatedPhrases.any(lower::contains)) return null
+
+        val phrase = explicitPhrases.firstOrNull(lower::contains) ?: return null
+        val index = lower.indexOf(phrase)
+        val query = clean.removeRange(index, index + phrase.length)
+            .trim()
+            .trimStart(':', '-', ' ', ',', '—')
+        return query.take(MAX_QUERY_CHARS).takeIf { it.isNotBlank() }
     }
+
+    private const val MAX_QUERY_CHARS = 240
 }
