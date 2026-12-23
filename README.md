@@ -21,7 +21,7 @@
 
 Nova — Android-приложение на Kotlin и Jetpack Compose для локального чата с языковыми моделями. История хранится на устройстве. Сетевые функции — GitHub-интеграция, проверка обновлений и получение моделей — используются только по соответствующим действиям пользователя; они не являются облачным AI-инференсом.
 
-Если ни одна языковая модель не запустилась, приложение может показать ответ `LocalAiEngine`. Это детерминированный rule-based fallback, а не языковая модель.
+Если нативная языковая модель не запустилась или генерация завершилась ошибкой, Nova показывает ошибку и не подменяет ответ шаблонным текстом.
 
 ### Возможности
 
@@ -39,7 +39,7 @@ Nova — Android-приложение на Kotlin и Jetpack Compose для ло
 | --- | --- |
 | GGUF | Nova сначала использует Llamatik; при неудаче пробует собственный JNI-адаптер llama.cpp. |
 | LiteRT-LM | Для совместимой модели используется backend LiteRT-LM. |
-| Нативные backend не запустились | Доступен `LocalAiEngine` — фиксированные правила и шаблоны, не полноценная языковая модель. |
+| Нативные backend не запустились | Генерация завершается явной ошибкой; шаблонный ответ не подставляется. |
 
 Сабмодуль JNI зафиксирован на upstream llama.cpp `b12604`, commit [`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`](https://github.com/ggml-org/llama.cpp/commit/46eb1742db6d2caec1bfa848c5702b1bdcc815e5). Это pin только для JNI fallback Nova. Отдельная Maven-зависимость `com.llamatik:core:2.6.0` использует в upstream-теге Llamatik [`v2.6.0`](https://github.com/ferranpons/llamatik/tree/v2.6.0) `llama.cpp v1.1.0`, зафиксированный там commit [`171527522610996f5f0acf12334e185156ca8f44`](https://github.com/ggml-org/llama.cpp/commit/171527522610996f5f0acf12334e185156ca8f44). Это подтверждает версию исходников Llamatik, но само по себе не является побайтной аттестацией опубликованного Maven AAR. Не следует подменять этот pin номером `b9574`: он не подтверждён для используемого Nova артефакта. Подробности о backend, pin и проверенных advisories — в [docs/llamacpp-engine.md](docs/llamacpp-engine.md).
 
@@ -142,7 +142,7 @@ Nova is a native Android app for on-device AI chat, built with Kotlin and Jetpac
 - Release APK bundles Qwen2.5-1.5B-Instruct Q4_K_M; the model is copied to private app storage and checked before use.
 - User-imported GGUF files are stored separately, capped at 4 GiB during streaming copy and checked for GGUF magic. This is not full structural validation or provenance verification; import files only from trusted sources.
 - Optional GitHub file publishing requires an in-app confirmation. APK updates are checked for SHA-256, version and signer.
-- If native inference is unavailable, `LocalAiEngine` can provide a deterministic rule-based fallback. It is not a language model.
+- If native inference is unavailable or fails, Nova reports an error and does not substitute a template response.
 
 GGUF inference tries Llamatik first and then Nova's JNI adapter. Nova's JNI submodule is pinned to upstream llama.cpp `b12604` (`46eb1742db6d2caec1bfa848c5702b1bdcc815e5`). The separate Maven dependency `com.llamatik:core:2.6.0` points, in upstream Llamatik tag [`v2.6.0`](https://github.com/ferranpons/llamatik/tree/v2.6.0), to llama.cpp `v1.1.0` at commit [`171527522610996f5f0acf12334e185156ca8f44`](https://github.com/ggml-org/llama.cpp/commit/171527522610996f5f0acf12334e185156ca8f44). This documents upstream source provenance, not a byte-for-byte attestation of the published Maven AAR; do not report `b9574` as the version of Nova's resolved artifact. See [docs/llamacpp-engine.md](docs/llamacpp-engine.md) for backend and security details.
 
