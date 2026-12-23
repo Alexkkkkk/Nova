@@ -4,8 +4,6 @@ on:
   workflow_run:
     workflows:
       - CI
-      - CodeQL Security Analysis
-      - Dependency Vulnerability Audit
       - Release
       - Actions Health Monitor
       - Stale Issues and PRs
