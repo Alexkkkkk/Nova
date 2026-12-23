@@ -1,0 +1,83 @@
+name: "Issue Triage and Activity"
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    if: ${{ github.event_name == 'issues' && !github.event.issue.pull_request }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Classify issue and add matching labels
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const text = [issue.title || '', issue.body || ''].join(' ').toLowerCase();
+            const labels = new Set();
+
+            // Type labels. These rules only add labels; they never remove labels
+            // selected by a maintainer.
+            if (/\\[bug\\]|\\bbug\\b|crash|exception|stack trace|не работает|ошибка|сбой|вылетает/.test(text)) {
+              labels.add('bug');
+            }
+            if (/\\[feat\\]|feature request|enhancement|предложени|добавить|новая функция|улучшить/.test(text)) {
+              labels.add('enhancement');
+            }
+            if (/\\bquestion\\b|how to|как сделать|как настроить|вопрос/.test(text)) {
+              labels.add('question');
+            }
+
+            // Product-area labels.
+            if (/android|смартфон|телефон|устройств|arm64|gradle/.test(text)) labels.add('android');
+            if (/compose|интерфейс|экран|кнопк|дизайн|ui\\b/.test(text)) labels.add('ui');
+            if (/api|provider|провайдер|sse|http|network|сеть|запрос/.test(text)) labels.add('network');
+            if (/room|datastore|database|база данных|хранени|импорт данных/.test(text)) labels.add('storage');
+            if (/release|релиз|apk|верси\\w*|обновлени\\w*/.test(text)) labels.add('release');
+            if (/python|pytest|\\.py\\b/.test(text)) labels.add('python');
+            if (/github actions|workflow|\\bci\\b|pipeline|\\[automation\\]/.test(text) ||
+                issue.user?.type === 'Bot') labels.add('ci');
+
+            if (labels.size) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: [...labels],
+              });
+              core.info('Added labels: ' + [...labels].join(', '));
+            } else {
+              core.info('No confident automatic classification; leaving labels unchanged.');
+            }
+
+  reopen-stale-on-human-activity:
+    if: ${{ github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type != 'Bot' && github.event.comment.user.type != 'Organization' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove stale label after a human reply
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.payload.issue.number;
+            const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+              owner, repo, issue_number: number, per_page: 100,
+            });
+            if (labels.some(label => label.name === 'stale')) {
+              await github.rest.issues.removeLabel({
+                owner, repo, issue_number: number, name: 'stale',
+              });
+              core.info('Removed stale label after human activity.');
+            }
