@@ -112,17 +112,16 @@ gradle.projectsEvaluated {
 }
 GROOVY
 
-# Keep app build and provenance collection separate. The provenance task
-# declares its artifact collection as an input so Gradle resolves dependencies
-# during task input snapshotting, not from inside the task action.
-./gradlew --no-daemon \
-  :app:dependencies --configuration debugRuntimeClasspath \
-  > "$OUT_DIR/gradle-dependency-graph.txt"
-
+# Resolve the dependency graph and calculate the exact Llamatik AAR
+# checksum in one Gradle invocation. Running Gradle twice here repeated JVM
+# startup and project configuration immediately after the Android build.
+# The artifact collection remains a declared task input and is resolved during
+# Gradle input snapshotting, not from inside the task action.
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
   ./gradlew --no-daemon --write-verification-metadata sha256 -I "$INIT_SCRIPT" \
+  :app:dependencies --configuration debugRuntimeClasspath \
   :writeLlamatikArtifactChecksum \
-  >> "$OUT_DIR/gradle-dependency-graph.txt"
+  > "$OUT_DIR/gradle-dependency-graph.txt"
 
 if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
   echo "Resolved Llamatik artifact checksum was not written" >&2
