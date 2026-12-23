@@ -30,32 +30,32 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 gradle.projectsEvaluated {
     def root = gradle.rootProject
-    root.tasks.register("writeLlamatikArtifactChecksum") {
-        doLast {
-            // Resolve from the Android library module itself. Resolving the app
-            // runtime artifact set also traverses :ai-local as a project
-            // dependency and can make Gradle 9 attempt to select an artifact
-            // variant for that project (which is ambiguous for artifact views).
-            // The :ai-local runtime classpath is the precise consumer classpath
-            // that declares Llamatik and avoids resolving unrelated app projects.
-            def aiLocal = root.findProject(":ai-local")
-            if (aiLocal == null) {
-                throw new GradleException("Project :ai-local was not found")
-            }
-            def configuration = aiLocal.configurations.findByName("debugRuntimeClasspath")
-            if (configuration == null) {
-                throw new GradleException(":ai-local:debugRuntimeClasspath was not found")
-            }
+    def aiLocal = root.findProject(":ai-local")
+    if (aiLocal == null) {
+        throw new GradleException("Project :ai-local was not found")
+    }
+    def configuration = aiLocal.configurations.findByName("debugRuntimeClasspath")
+    if (configuration == null) {
+        throw new GradleException(":ai-local:debugRuntimeClasspath was not found")
+    }
 
-            def view = configuration.incoming.artifactView {
-                componentFilter { component ->
-                    component instanceof ModuleComponentIdentifier &&
-                        component.group == "com.llamatik" &&
-                        component.version == "2.6.0" &&
-                        component.module in ["core", "core-android"]
-                }
-            }
-            def matches = view.artifacts.artifacts.findAll { artifact ->
+    // Declare the artifact collection as a task input. Gradle resolves it
+    // during input snapshotting under its dependency-resolution lock, rather
+    // than attempting unsafe configuration resolution inside doLast.
+    def view = configuration.incoming.artifactView {
+        componentFilter { component ->
+            component instanceof ModuleComponentIdentifier &&
+                component.group == "com.llamatik" &&
+                component.version == "2.6.0" &&
+                component.module in ["core", "core-android"]
+        }
+    }
+    def artifacts = view.artifacts
+
+    root.tasks.register("writeLlamatikArtifactChecksum") {
+        inputs.files(artifacts.artifactFiles)
+        doLast {
+            def matches = artifacts.artifacts.findAll { artifact ->
                 artifact.file.isFile() && artifact.file.name.toLowerCase().endsWith(".aar")
             }
             if (matches.size() != 1) {
@@ -112,12 +112,18 @@ gradle.projectsEvaluated {
 }
 GROOVY
 
-# Resolve the dependency graph and checksum in one Gradle invocation.
+# Keep app build and provenance collection separate. The provenance task
+# declares its artifact collection as an input so Gradle resolves dependencies
+# during task input snapshotting, not from inside the task action.
+./gradlew --no-daemon \
+  :app:dependencies --configuration debugRuntimeClasspath \
+  :app:assembleDebug \
+  > "$OUT_DIR/gradle-dependency-graph.txt"
+
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
   ./gradlew --no-daemon --write-verification-metadata sha256 -I "$INIT_SCRIPT" \
-  :app:dependencies --configuration debugRuntimeClasspath \
-  :app:assembleDebug :writeLlamatikArtifactChecksum \
-  > "$OUT_DIR/gradle-dependency-graph.txt"
+  :writeLlamatikArtifactChecksum \
+  >> "$OUT_DIR/gradle-dependency-graph.txt"
 
 if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
   echo "Resolved Llamatik artifact checksum was not written" >&2
