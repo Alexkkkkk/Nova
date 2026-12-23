@@ -779,7 +779,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val approved = memoryManager.approve(candidateId)
             if (approved) {
-                aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 _error.value = "Воспоминание добавлено в локальную память."
             }
@@ -905,7 +904,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
                 if (saved) {
-                    aiLayerCoordinator.recordTrainingExample()
                     aiLayerCoordinator.synchronizeLocalState()
                     RuntimeDiagnostics.mark(
                         getApplication(),
