@@ -46,14 +46,14 @@ The Llamatik `:core` v2.6.0 module's Gradle source has no Firebase/Crashlytics/A
 
 ## JNI build
 
-The native fallback is enabled by default. CMake fails if the required llama.cpp submodule is absent; it does not silently build a stub. `-Pnova.enableNative=false` disables Nova's JNI native build for diagnostic builds. Supported JNI ABIs are `arm64-v8a` and `x86_64`. Vulkan is opt-in (`-Pnova.enableVulkan=true`) and needs a compatible Vulkan SDK/toolchain; it is not enabled in standard builds. Llamatik and Nova's JNI library use private/renamed linkage so Android does not resolve colliding llama.cpp shared-library SONAMEs.
+The native llama.cpp JNI engine is mandatory in every APK build. Gradle always configures CMake, and CMake fails if the required llama.cpp submodule is absent; it never silently builds or packages a stub. Supported JNI ABIs are `arm64-v8a` and `x86_64`. Vulkan is opt-in (`-Pnova.enableVulkan=true`) and needs a compatible Vulkan SDK/toolchain; it is not enabled in standard builds. Llamatik and Nova's JNI library use private/renamed linkage so Android does not resolve colliding llama.cpp shared-library SONAMEs.
 
 ```bash
 git submodule update --init --recursive
 ./gradlew --no-daemon :app:assembleDebug
 ```
 
-The JNI bridge currently exposes model initialization, generation/cancellation/free, build information, profile application, KV-cache profile application, and capability probes. C++ and Kotlin declarations should remain in sync when changing `LlamaCppEngine`.
+The JNI bridge is mandatory in every APK build and always compiles against the pinned llama.cpp source. A stub JNI library is forbidden at compile time. The bridge exposes model initialization, generation/cancellation/free, build information, profile application, KV-cache profile application, and capability probes. C++ and Kotlin declarations should remain in sync when changing `LlamaCppEngine`.
 
 ## Model integrity and import
 
