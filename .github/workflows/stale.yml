@@ -18,6 +18,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Ensure stale label exists
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            for (const name of ['stale']) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({
+                  owner, repo, name, color: 'ededed',
+                  description: 'No recent activity; automated follow-up pending',
+                });
+              }
+            }
+
       - uses: actions/stale@v11
         with:
           days-before-stale: 60
