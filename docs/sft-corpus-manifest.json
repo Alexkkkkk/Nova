@@ -9,7 +9,7 @@
     "user",
     "assistant"
   ],
-  "dialogues": 321,
+  "dialogues": 326,
   "sources": [
     {
       "source": "README.md",
@@ -87,6 +87,11 @@
       "chars": 6171
     },
     {
+      "source": "docs/inference-p0-acceptance.md",
+      "sha256": "2da3dcbe706684a6f00993e17ac6ecd27e47cd2744c3cfeb70caa5d53e08e1f6",
+      "chars": 3737
+    },
+    {
       "source": "docs/kimi-k3.md",
       "sha256": "2ea3367b7994434dd42367f0c070b07c6df6dac42926d00056dd968f0dbf1429",
       "chars": 2839
@@ -150,11 +155,6 @@
       "source": "docs/self-development.md",
       "sha256": "9fb1a9c51a14367db9b706c8c19fc99eebdd620c4ff3e543df34d89f2d89e658",
       "chars": 1837
-    },
-    {
-      "source": "docs/web-search.md",
-      "sha256": "aea348c02ff1e6569832df714b10527241a806a0612533d525396f0d98c2e998",
-      "chars": 1701
     }
   ],
   "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"
