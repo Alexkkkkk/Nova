@@ -73,7 +73,7 @@ jobs:
           fi
 
           labels=$(gh pr view "$PR_URL" --json labels --jq '.labels[].name')
-          if grep -Eq '(^\.github/|^SECURITY\.md$|^gradle/|^gradle\.properties$|(^|/)(build|settings)\.gradle(\.kts)?$|^app/src/main/cpp/|^app/src/main/jniLibs/|^app/proguard-rules\.pro$|^scripts/|^app/src/main/assets/)' <<<"$files"; then
+          if grep -Eq '^(no-automerge|release|security)$' <<<"$labels"; then
             echo "PR has a label requiring manual merge; leaving it open."
             exit 0
           fi
@@ -81,7 +81,7 @@ jobs:
           # Sensitive build, security, release, native, and automation changes
           # always require a human decision, even when CI is green.
           files=$(gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename')
-          if grep -Eq '(^\.github/|^SECURITY\.md$|^gradle/wrapper/|^gradle/libs\.versions\.toml$|(^|/)build\.gradle\.kts$|^app/src/main/cpp/|^app/proguard-rules\.pro$|^scripts/|^app/src/main/assets/)' <<<"$files"; then
+          if grep -Eq '(^\.github/|^SECURITY\.md$|^gradle/|^gradle\.properties$|(^|/)(build|settings)\.gradle(\.kts)?$|^app/src/main/cpp/|^app/src/main/jniLibs/|^app/proguard-rules\.pro$|^scripts/|^app/src/main/assets/)' <<<"$files"; then
             echo "PR touches protected automation/build/security/native paths; manual merge required."
             exit 0
           fi
