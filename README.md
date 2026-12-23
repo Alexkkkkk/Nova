@@ -81,7 +81,7 @@ APK debug появится в `app/build/outputs/apk/debug/`. `local.properties`
 ./gradlew --no-daemon :app:assembleDebug -Pnova.enableNative=false
 ```
 
-Эта опция отключает Nova JNI-сборку и не превращает rule-based `LocalAiEngine` в языковую модель.
+Эта опция отключает Nova JNI-сборку; без доступного нативного backend генерация недоступна.
 
 ### Проверки и CI
 
