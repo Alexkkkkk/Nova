@@ -1,0 +1,114 @@
+name: Automatic PR Branch Sync
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report branches that need synchronization"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: nova-branch-sync-${{ github.event.pull_request.number || 'scheduled' }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Safely synchronize open PR branches with main
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update only branches that are behind main
+        uses: actions/github-script@v9
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const dryRun = process.env.DRY_RUN === 'true';
+            const isPullRequest = context.eventName === 'pull_request';
+            const candidates = isPullRequest
+              ? [context.payload.pull_request]
+              : await github.paginate(github.rest.pulls.list, {
+                  owner, repo, state: 'open', base: 'main', per_page: 100,
+                });
+
+            const updated = [];
+            const current = [];
+            const conflicts = [];
+            const skipped = [];
+
+            for (const pr of candidates) {
+              const number = pr.number;
+              const headRepo = pr.head?.repo?.full_name;
+              if (pr.state !== 'open' || pr.base?.ref !== 'main') {
+                skipped.push(`#${number}: not an open PR targeting main`);
+                continue;
+              }
+              if (headRepo !== `${owner}/${repo}`) {
+                skipped.push(`#${number}: fork branch is never modified`);
+                continue;
+              }
+              if (pr.head.ref === 'main') {
+                skipped.push(`#${number}: source branch is main`);
+                continue;
+              }
+
+              try {
+                if (dryRun) {
+                  current.push(`#${number}: dry-run; would check synchronization`);
+                  continue;
+                }
+
+                // GitHub performs a normal base-branch update. The expected SHA
+                // prevents overwriting commits pushed after this workflow started.
+                await github.request(
+                  'POST /repos/{owner}/{repo}/pulls/{pull_number}/update-branch',
+                  {
+                    owner, repo, pull_number: number,
+                    expected_head_sha: pr.head.sha,
+                  },
+                );
+                updated.push(`#${number}: synchronized with main`);
+              } catch (error) {
+                const status = error.status;
+                const message = String(error.message || '');
+                if (status === 422 && /not behind|up to date|already up to date/i.test(message)) {
+                  current.push(`#${number}: already up to date`);
+                } else if (status === 409 || /conflict/i.test(message)) {
+                  conflicts.push(`#${number}: merge conflict; left unchanged for manual resolution`);
+                } else if (status === 422) {
+                  conflicts.push(`#${number}: GitHub could not update this branch (HTTP 422); inspect PR checks and branch rules`);
+                } else {
+                  throw error;
+                }
+              }
+            }
+
+            await core.summary
+              .addHeading('Automatic PR branch synchronization')
+              .addRaw(`Mode: ${dryRun ? 'dry run' : 'safe update'}\n\n`)
+              .addHeading(`Updated (${updated.length})`)
+              .addList(updated.length ? updated : ['None'])
+              .addHeading(`Already current / dry run (${current.length})`)
+              .addList(current.length ? current : ['None'])
+              .addHeading(`Needs manual conflict resolution (${conflicts.length})`)
+              .addList(conflicts.length ? conflicts : ['None'])
+              .addHeading(`Skipped (${skipped.length})`)
+              .addList(skipped.length ? skipped : ['None'])
+              .write();
+
+            if (conflicts.length) {
+              core.warning('Some PR branches have conflicts. They were not force-pushed or rewritten.');
+            }
