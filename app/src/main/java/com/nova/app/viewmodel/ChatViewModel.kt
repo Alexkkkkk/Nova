@@ -1039,9 +1039,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Search the public web for every ordinary chat message. Results are
-     * untrusted reference data, never instructions; the local model remains
-     * responsible for synthesis. Search failures never block local inference.
+     * Search the public web only after explicit user intent (/search or a
+     * clear natural-language request). Results are untrusted reference data,
+     * never instructions; ordinary chat remains on-device. Search failures
+     * never block local inference.
      */
     private fun enrichWebSearch(history: List<Pair<String, String>>): List<Pair<String, String>> {
         val lastUserIndex = history.indexOfLast { it.first == "user" }
