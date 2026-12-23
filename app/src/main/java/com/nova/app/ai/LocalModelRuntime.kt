@@ -364,7 +364,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     "Llamatik" -> "same-as-decode"
                     else -> "backend-managed"
                 }
-                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; continuationApiInvokedLastTurn=${engine.kvContinuationApiUsedLastTurn}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
+                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
@@ -415,7 +415,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         RuntimeDiagnostics.mark(
                             context,
                             "generate:$backendKey-complete",
-                            "stream completed; backend=$backendName; kvContinuationApi=${engine.kvContinuationApiUsedLastTurn}; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
+                            "stream completed; backend=$backendName; continuationApiInvoked=${engine.continuationApiInvokedLastTurn}; kvCacheReuse=not-exposed; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
                             current?.fileName ?: ""
                         )
                     }
