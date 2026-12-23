@@ -1,0 +1,112 @@
+name: Automatic CI Failure Triage
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Release
+      - Actions Health Monitor
+      - Stale Issues and PRs
+      - Branch Hygiene
+      - Automatic PR Branch Sync
+      - PR Readiness and Auto Adaptation Report
+      - Train (Nova model, live sync)
+      - AI Repository Manager
+      - Issue Triage and Activity
+    types: [completed]
+
+permissions:
+  actions: read
+  issues: write
+
+# Keep each run independent so a delayed success cannot cancel a newer failure.
+concurrency:
+  group: failure-triage-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: ${{ (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success') && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.event != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update one diagnostic issue per workflow
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+
+            // Ignore stale workflow_run deliveries. Only the newest run for this
+            // workflow/branch/event is allowed to create or resolve a diagnostic.
+            const recent = await github.rest.actions.listWorkflowRunsForRepo({
+              owner, repo, branch: run.head_branch, per_page: 100,
+            });
+            const latest = recent.data.workflow_runs
+              .filter(item => item.workflow_id === run.workflow_id &&
+                item.event === run.event &&
+                item.head_branch === run.head_branch)
+              .sort((a, b) => b.run_number - a.run_number)[0];
+
+            if (!latest || latest.id !== run.id) {
+              core.info(`Ignoring stale run ${run.id}; latest is ${latest?.id ?? 'unknown'}.`);
+              return;
+            }
+
+            const title = `[automation] ${run.name} failure`;
+            const recovered = run.conclusion === 'success';
+            const existing = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', per_page: 100,
+            });
+            const issue = existing.data.find(item =>
+              !item.pull_request && item.title === title
+            );
+
+            if (recovered) {
+              if (issue) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number,
+                  body: `Latest run succeeded: ${run.html_url}. Closing this diagnostic as recovered.`,
+                });
+                await github.rest.issues.update({
+                  owner, repo, issue_number: issue.number,
+                  state: 'closed', state_reason: 'completed',
+                });
+                core.info(`Closed recovered CI issue #${issue.number}`);
+              }
+              return;
+            }
+
+            const body = [
+              'Последний запуск workflow на основной ветке завершился ошибкой.',
+              '',
+              `- **Workflow:** ${run.name}`,
+              `- **Run:** ${run.html_url}`,
+              `- **Run ID:** ${run.id}`,
+              `- **Branch:** ${run.head_branch || 'unknown'}`,
+              `- **Commit:** ${run.head_sha || 'unknown'}`,
+              `- **Event:** ${run.event || 'unknown'}`,
+              '',
+              'Проверьте первый упавший шаг и исправьте первопричину.',
+              'Ошибки Pull Request отслеживаются в самом PR и не создают дублирующие Issues.',
+            ].join('\n');
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: 'ci' });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.issues.createLabel({
+                owner, repo, name: 'ci', color: '5319e7',
+                description: 'GitHub Actions and continuous integration',
+              });
+            }
+
+            if (issue) {
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number, body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner, repo, title, body, labels: ['ci'],
+              });
+            }
