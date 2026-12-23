@@ -123,14 +123,29 @@ jobs:
             const toAdd = wanted.filter((l) => !present.has(l));
             const toRemove = managed.filter((l) => present.has(l) && !wanted.includes(l));
 
-            if (toAdd.length) {
-              await github.rest.issues.addLabels({
-                owner,
-                repo,
-                issue_number: number,
-                labels: toAdd,
-              });
-              core.info(`labeler: added ${toAdd.join(', ')}`);
+            try {
+              if (toAdd.length) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: number,
+                  labels: toAdd,
+                });
+                core.info(`labeler: added ${toAdd.join(', ')}`);
+              }
+              for (const label of toRemove) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label });
+              }
+              core.info(`labeler: ${paths.length} changed files, labels: ${wanted.join(', ') || 'none'}`);
+            } catch (error) {
+              // Labeling is optional metadata. GitHub may deny write access
+              // for PR tokens even when the workflow requests issues: write.
+              if (error.status === 403 || error.status === 404) {
+                core.notice(`labeler: labels unavailable (${error.status}); CI remains unaffected`);
+                return;
+              }
+              throw error;
+            }
             }
             for (const label of toRemove) {
               await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: label });
