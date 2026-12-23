@@ -879,8 +879,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             if (sb.isEmpty()) {
-                // Ни один рантайм не поднялся — явно обозначаем fallback, не выдавая
-                // rule-based ответ за результат Qwen.
+                // Нативный поток завершился без токенов: не сохраняем пустой или
+                // синтетический ответ как результат модели.
                 val emptyNotice = "Нативная модель завершила запрос без токенов. Ответ не сформирован."
                 RuntimeDiagnostics.mark(getApplication(), "generate:empty", emptyNotice)
                 _error.value = emptyNotice
@@ -967,7 +967,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         return localRuntime.generate(enriched)
                 .catch {
                     // Рантайм только что отказал по этому же prompt. Повторный вызов
-                    // через jniOrFallback() замыкал цикл: ошибка -> тот же натив -> ошибка,
+                    // через повторный JNI-вызов замыкал цикл: ошибка -> тот же натив -> ошибка,
                     // и на устройстве это выглядело как «не отвечает, потом вылетает».
                     // Ошибка native inference должна оставаться ошибкой, а не превращаться
                     // в синтетический текст. Сохраняем причину и не запускаем тот же backend повторно.
@@ -979,13 +979,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .flowOn(Dispatchers.Default)
         }
         return flow {
-            emit(withContext(Dispatchers.Default) { jniOrFallback(enriched) })
+            emit(withContext(Dispatchers.Default) { generateWithJni(enriched) })
         }
     }
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
     private suspend fun generateLocally(history: List<Pair<String, String>>): String =
-        jniOrFallback(
+        generateWithJni(
             PromptBudget.fitHistory(
                 enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))),
                 promptBudgetForCurrentRuntime()
