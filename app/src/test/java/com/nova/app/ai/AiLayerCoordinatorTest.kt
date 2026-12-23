@@ -18,7 +18,7 @@ class AiLayerCoordinatorTest {
         val coordinator = AiLayerCoordinator(context)
         val suffix = System.nanoTime().toString()
         val gguf = File(context.cacheDir, "health-" + suffix + ".gguf")
-        val litert = File(context.cacheDir, "health-" + suffix + ".litertlm")
+        val litert = File(context.cacheDir, "health-" + suffix + ".LITERTLM")
         val unknown = File(context.cacheDir, "health-" + suffix + ".bin")
         try {
             gguf.writeBytes(ByteArray(1_100_000).also {
