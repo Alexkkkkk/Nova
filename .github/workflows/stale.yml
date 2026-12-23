@@ -2,27 +2,53 @@ name: "Stale Issues and PRs"
 
 on:
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "41 3 * * *"
   workflow_dispatch:
 
 permissions:
   issues: write
   pull-requests: write
 
+concurrency:
+  group: stale-issues-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   stale:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - name: Ensure stale label exists
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            for (const name of ['stale']) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({
+                  owner, repo, name, color: 'ededed',
+                  description: 'No recent activity; automated follow-up pending',
+                });
+              }
+            }
+
       - uses: actions/stale@v11
         with:
-          days-before-stale: 30
-          days-before-close: 14
-          stale-issue-message: "Эта задача неактивна 30 дней. Если она ещё актуальна — снимите метку `stale` или напишите комментарий."
-          stale-pr-message: "Этот PR неактивен 30 дней. Если работа продолжается — снимите метку `stale` или напишите комментарий."
-          close-issue-message: "Закрыто автоматически из-за неактивности. Откройте заново, если задача ещё актуальна."
-          close-pr-message: "Закрыто автоматически из-за неактивности. Откройте заново, если работа продолжается."
+          days-before-stale: 60
+          days-before-close: 30
+          operations-per-run: 100
+          remove-stale-when-updated: true
+          stale-issue-message: "Эта задача не обновлялась 60 дней. Если она всё ещё актуальна — добавьте комментарий или обновите описание; метка stale будет снята автоматически."
+          stale-pr-message: "Этот PR не обновлялся 60 дней. Если работа продолжается — добавьте комментарий или отправьте коммит; метка stale будет снята автоматически."
+          close-issue-message: "Задача закрыта автоматически после 30 дополнительных дней без активности. Её можно открыть повторно, если работа снова актуальна."
+          close-pr-message: "PR закрыт автоматически после 30 дополнительных дней без активности. Его можно открыть повторно, если работа снова актуальна."
           stale-issue-label: "stale"
           stale-pr-label: "stale"
-          exempt-issue-labels: "good first issue,help wanted,pinned"
-          exempt-pr-labels: "release"
-          exempt-assignees: "true"
+          exempt-issue-labels: "good first issue,help wanted,pinned,security,release"
+          exempt-pr-labels: "release,security"
+          exempt-all-assignees: true
+          exempt-all-milestones: true
+          delete-branch: false
