@@ -86,6 +86,14 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # The model is immutable and its SHA-256 is pinned in prepare_local_model.sh.
+      # Cache it so normal CI runs do not download ~986 MB from Hugging Face.
+      - name: Cache bundled local GGUF model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/nova-model.gguf
+          key: nova-gguf-1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370
+
       - name: Prepare bundled local GGUF model
         run: ./scripts/prepare_local_model.sh
 
