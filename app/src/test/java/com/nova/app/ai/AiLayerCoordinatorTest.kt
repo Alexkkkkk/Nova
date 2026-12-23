@@ -33,6 +33,7 @@ class AiLayerCoordinatorTest {
             assertTrue("GGUF with its magic must pass", coordinator.runHealthCheck(gguf.absolutePath, true))
             assertTrue("LiteRT-LM container must not be rejected as non-GGUF", coordinator.runHealthCheck(litert.absolutePath, true))
             assertFalse("Unknown model containers must be rejected", coordinator.runHealthCheck(unknown.absolutePath, true))
+            assertFalse("A valid model is not healthy when its runtime is down", coordinator.runHealthCheck(gguf.absolutePath, false))
         } finally {
             gguf.delete()
             litert.delete()
