@@ -36,7 +36,6 @@ jobs:
 
       - name: Install Python test dependencies
         run: |
-          python -m pip install --upgrade pip
           python -m pip install -r requirements-test.txt
           python -m pip install --index-url https://download.pytorch.org/whl/cpu -r training/requirements.txt
 
@@ -98,7 +97,7 @@ jobs:
         run: ./scripts/prepare_local_model.sh
 
       - name: Run unified JVM regression suite, lint and build debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest --tests com.nova.app.NovaRegressionTestSuite lint assembleDebug
+        run: ./gradlew --no-daemon --parallel --build-cache testDebugUnitTest --tests com.nova.app.NovaRegressionTestSuite lint assembleDebug
 
       - name: Upload Android unit test reports
         if: always()
@@ -192,7 +191,7 @@ jobs:
             training/requirements.txt
 
       - name: Install pip-audit
-        run: python -m pip install --upgrade pip pip-audit
+        run: python -m pip install pip-audit
 
       - name: Audit test dependencies
         run: pip-audit -r requirements-test.txt
