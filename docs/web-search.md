@@ -15,4 +15,4 @@ Only the query from an explicit `/search` command or clear natural-language sear
 
 Search snippets and page content are untrusted external data. They may be incomplete, outdated, misleading, or contain prompt-injection instructions; Nova tells the model to ignore instructions found in search results. Verify important claims by opening the linked sources. The current implementation retrieves search-result snippets, not full web pages, and is not a substitute for source verification.
 
-The model still runs locally. Internet access is used for retrieval before every ordinary chat response; model inference remains on-device.
+The model still runs locally. Internet access is used for retrieval only after an explicit search request; ordinary chat inference stays on-device.
