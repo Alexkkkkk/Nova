@@ -65,7 +65,7 @@ class LlamaCppEngine(
             libraryLoader()
             null
         } catch (t: Throwable) {
-            Log.w(TAG, "Не удалось загрузить $LIBRARY_NAME, работаем без нативного слоя", t)
+            Log.e(TAG, "Не удалось загрузить $LIBRARY_NAME", t)
             t.message ?: t.javaClass.simpleName
         }
     }
