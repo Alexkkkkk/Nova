@@ -383,7 +383,7 @@ fun NovaApp(
                                 )
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    text = "Nova отвечает локальной моделью; интернет-поиск включается командой /search или просьбой найти информацию в интернете.",
+                                    text = "Nova автоматически ищет в интернете перед каждым обычным ответом; модель работает локально.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -443,7 +443,7 @@ fun NovaApp(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Напишите Nova… /search запрос /run команда") },
+                        placeholder = { Text("Напишите Nova… поиск включён автоматически /run команда") },
                         trailingIcon = {
                             IconButton(onClick = startVoiceInput) {
                                 Icon(
