@@ -19,6 +19,8 @@ The app-level and `:ai-local:` model catalogs both describe the same Qwen2.5-0.5
 
 ## Required CI checks
 
+The repository CI, CodeQL, and dependency-audit workflows now also trigger for `feature/**` and `followup/**` branches, so this stacked PR receives the same automated checks as changes targeting `main`.
+
 - JVM regression suite, including model-catalog parity.
 - Android lint and debug APK build.
 - Native JNI build against the pinned llama.cpp submodule.
