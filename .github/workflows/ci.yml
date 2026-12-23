@@ -65,7 +65,6 @@ jobs:
   android-tests:
     name: Android unit tests, lint and debug APK
     runs-on: ubuntu-latest
-    # Нативная сборка llama.cpp (ggml) занимает заметное время — оставляем запас.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -90,11 +89,20 @@ jobs:
       - name: Run unified JVM regression suite, lint and build debug APK
         run: ./gradlew --no-daemon testDebugUnitTest --tests com.nova.app.NovaRegressionTestSuite lint assembleDebug
 
+      - name: Upload Android unit test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nova-android-unit-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify Nova JNI does not depend on colliding llama.cpp shared libraries
         run: |
           set -euo pipefail
           mapfile -t libraries < <(find app/build -type f -name libnova_llamacpp.so)
-          if ((${#libraries[@]} == 0)); then
+          if (("${#libraries[@]}" == 0)); then
             echo "::error::libnova_llamacpp.so was not produced"
             exit 1
           fi
