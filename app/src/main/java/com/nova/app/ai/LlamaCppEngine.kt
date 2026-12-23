@@ -21,9 +21,8 @@ import java.io.File
  * Параметры threads/contextTokens/maxTokens задаются [LocalModelRuntime] после
  * проверки MemoryGuard и ThermalScheduler, поэтому JNI-путь не обходит адаптацию.
  *
- * Нативная часть находится в `app/src/main/cpp/` и собирается по умолчанию
- * (`nova.enableNative=true`); stub-режим включается только явно через
- * `-Pnova.enableNative=false` (см. `docs/llamacpp-engine.md`).
+ * Нативная часть находится в `app/src/main/cpp/` и обязательна для каждой APK-сборки.
+ * Сборка без реального llama.cpp запрещена на уровне Gradle и CMake.
  */
 class LlamaCppEngine(
     private val modelPath: String?,
@@ -51,10 +50,7 @@ class LlamaCppEngine(
     var lastFailureReason: String? = null
         private set
 
-    /**
-     * Загрузка библиотеки выполняется один раз и никогда не бросает исключение наружу:
-     * отсутствие `.so` — штатная ситуация для сборки без NDK.
-     */
+    /** Проверка загрузки обязательной JNI-библиотеки; отсутствие .so считается ошибкой runtime. */
     private val libraryLoadError: String? by lazy {
         try {
             libraryLoader()
@@ -204,7 +200,7 @@ class LlamaCppEngine(
         append(')')
     }
 
-    /** Версия llama.cpp из нативной библиотеки; в stub-сборке вернёт строку «stub». */
+    /** Версия реально загруженной llama.cpp JNI-библиотеки. */
     fun nativeBuildInfo(): String = try {
         if (libraryLoadError != null) "недоступно" else nativeBuildInfoNative()
     } catch (t: Throwable) {
