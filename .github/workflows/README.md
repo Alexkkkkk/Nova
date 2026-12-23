@@ -7,14 +7,14 @@ This directory contains focused workflows governed by the repository-wide contra
 | Workflow | Trigger | Responsibility | Writes |
 |---|---|---|---|
 | `ci.yml` | main push, PR to main, weekly, manual | Python, Android, CodeQL, dependency audit, aggregate `build` gate; single validation/security pipeline | Security events |
-| `release.yml` | main push, `v*` tag | Verify exact-SHA CI, sign and publish APK | Release assets |
+| `release.yml` | successful main CI completion, `v*` tag | Start automatic publishing only after exact-SHA CI succeeds; retain exact-SHA verification for manual tags | Release assets |
 
 ## Pull request operations
 
 | Workflow | Trigger | Responsibility | Writes |
 |---|---|---|---|
 | `branch-sync.yml` | main push, PR events, every 6h, manual | Safely update same-repository PR branches; never force-push forks | PR branches |
-| `pr-readiness.yml` | main push, PR events, every 6h, manual | Advisory readiness and drift report; never merges | PR comments |
+| `pr-readiness.yml` | CI completion, PR events, every 6h, manual | Refresh readiness after checks finish; advisory only, never merges | PR comments |
 | `dependabot-automerge.yml` | PR events | Merge eligible same-repository dependency PRs only after all five exact-SHA CI checks; sensitive paths require human review | PR merge |
 | `pull-request-automation.yml` | PR events | Assign PR author on open and maintain path-based labels | Assignees, labels |
 
