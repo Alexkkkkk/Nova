@@ -8,9 +8,8 @@ plugins {
 // Постоянный ключ подписи (для автообновления). В CI задаётся через env из Secrets.
 val ciKeystorePath = System.getenv("KEYSTORE_PATH")
 
-// Реальный локальный AI-слой собирается по умолчанию. Для служебной stub-сборки
-// без NDK можно явно указать -Pnova.enableNative=false.
-val enableNative = (findProperty("nova.enableNative") as String?)?.toBoolean() ?: true
+// Real JNI inference is mandatory; APK builds may not silently omit the GGUF engine.
+val enableNative = true
 val enableVulkan = (findProperty("nova.enableVulkan") as String?)?.toBoolean() ?: false
 
 // Built-in Kotlin (AGP 9): android.kotlinOptions{} заменён на kotlin.compilerOptions{}.
