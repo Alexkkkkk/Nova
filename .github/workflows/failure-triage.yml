@@ -10,6 +10,11 @@ on:
       - Actions Health Monitor
       - Stale Issues and PRs
       - Branch Hygiene
+      - Automatic PR Branch Sync
+      - PR Readiness and Auto Adaptation Report
+      - Train (Nova model, live sync)
+      - AI Repository Manager
+      - Issue Triage and Activity
     types: [completed]
 
 permissions:
