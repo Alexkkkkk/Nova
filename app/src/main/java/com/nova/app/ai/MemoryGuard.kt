@@ -2,7 +2,6 @@ package com.nova.app.ai
 
 import android.app.ActivityManager
 import android.content.Context
-import kotlin.math.max
 
 data class MemoryBudget(val modelBytes: Long, val kvBytes: Long, val overheadBytes: Long = 500_000_000L) {
     /**
