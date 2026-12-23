@@ -1,6 +1,7 @@
 package com.nova.app.ai
 
 import org.junit.Assert.assertEquals
+import com.nova.app.ai.local.ModelCatalog as LocalModelCatalog
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +32,20 @@ class ModelCatalogTest {
         assertTrue(ModelCatalog.models.all {
             it.fileName.isNotBlank() && it.downloadUrl.startsWith("https://")
         })
+    }
+    @Test
+    fun appAndRuntimeModuleAgreeOnQwen05bQ4KmIntegrityMetadata() {
+        val appSpec = requireNotNull(ModelCatalog.byId("qwen25-05b-q4km"))
+        val runtimeSpec = requireNotNull(
+            LocalModelCatalog.models.firstOrNull { it.fileName == appSpec.fileName }
+        )
+
+        assertEquals(appSpec.sizeBytes, runtimeSpec.sizeBytes)
+        assertEquals(appSpec.downloadUrl, runtimeSpec.downloadUrl)
+        assertEquals(appSpec.sha256, runtimeSpec.sha256)
+        assertEquals(
+            "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+            runtimeSpec.sha256
+        )
     }
 }
