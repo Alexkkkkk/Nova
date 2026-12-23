@@ -7,7 +7,7 @@
 // Сборка ведётся в двух режимах:
 //   NOVA_WITH_LLAMACPP=1 — реальный инференс (нужен сабмодуль llama.cpp);
 //   без define          — stub: символы экспортируются, nativeInit бросает
-//                         IllegalStateException, Kotlin откатывается на LocalAiEngine.
+//                         IllegalStateException, Kotlin сообщает ошибку генерации.
 
 #include <jni.h>
 #include <android/log.h>
