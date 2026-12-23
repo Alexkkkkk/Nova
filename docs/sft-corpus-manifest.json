@@ -42,6 +42,11 @@
       "chars": 2299
     },
     {
+      "source": "docs/LOCAL_INFERENCE_BENCHMARK.md",
+      "sha256": "ba7847dad977867fe150818c341c0b5b34862b0cbfaf85c6f4a6143396cf87a9",
+      "chars": 3131
+    },
+    {
       "source": "docs/ai-memory-quality-research.md",
       "sha256": "cdc607af9d4628bc0b8eb483f1302e50af0808d57844cdb0f7226d0a25cfde70",
       "chars": 3624
