@@ -16,12 +16,22 @@ class WebSearchIntentTest {
     }
 
     @Test
-    fun ordinaryChatDoesNotTriggerNetworkSearch() {
-        assertNull(WebSearchIntent.queryFor("Объясни, как работает Kotlin coroutines"))
+    fun ordinaryChatAlwaysTriggersSearch() {
+        assertEquals("Объясни, как работает Kotlin coroutines", WebSearchIntent.queryFor("Объясни, как работает Kotlin coroutines"))
+    }
+
+    @Test
+    fun emptyMessageDoesNotTriggerSearch() {
+        assertNull(WebSearchIntent.queryFor("   "))
     }
 
     @Test
     fun emptySlashSearchDoesNotTriggerSearch() {
         assertNull(WebSearchIntent.queryFor("/search"))
+    }
+
+    @Test
+    fun longMessagesAreBoundedToSearchProviderLimit() {
+        assertEquals(240, WebSearchIntent.queryFor("a".repeat(300))?.length)
     }
 }
