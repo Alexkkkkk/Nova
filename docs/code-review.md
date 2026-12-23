@@ -49,8 +49,8 @@ AI-слой» (`LocalAiEngine`, 73 строки) — детерминирова�
 └───┬───────────────┬───────────────┬──────────┘
     │               │               │
 ┌───▼─────┐  ┌──────▼──────┐  ┌─────▼────────┐
-│ Room    │  │ OpenAiClient│  │ LocalAiEngine│
-│ (v2)    │  │ (SSE, 90)   │  │ (AiEngine)   │
+│ Room    │  │ OpenAiClient│  │ NativeModel  │
+│ (v2)    │  │ (SSE, 90)   │  │ (JNI/runtime)│
 └─────────┘  └─────────────┘  └──────────────┘
     │
 ┌───▼──────────────────────────────────────────┐
@@ -76,7 +76,7 @@ Compose, слой AI спрятан за интерфейсом `AiEngine`.
 текст → создать диалог (если новый) → записать user в Room → touch(updatedAt)
       → прочитать историю из Room
       → [A] usesConfiguredEndpoint() → OpenAiClient.stream (Dispatchers.IO)
-      → [B] иначе                    → LocalAiEngine.generate (Dispatchers.Default)
+      → [B] иначе                    → явная ошибка при отсутствии native runtime
       → если стрим пуст → локальный fallback
       → записать assistant в Room → сбросить streaming/busy
 ```
@@ -98,7 +98,7 @@ fun usesConfiguredEndpoint(): Boolean =
 - смена Base URL без ключа → сетевой режим **без** заголовка `Authorization`
   (нужно для vLLM / SGLang / LM Studio, которые отвергают пустой Bearer).
 
-### 3.2 `ai/LocalAiEngine.kt`
+### 3.2 Удалённый `ai/LocalAiEngine.kt`
 
 Полный движок — ветвление по ключевым словам:
 
@@ -311,10 +311,8 @@ vLLM/SGLang-серверу (`http://10.0.2.2:8000/v1` для эмулятора)
 
 1. **`LlamaCppEngine : AiEngine`** — JNI-биндинг к llama.cpp, один
    lifecycle-scoped worker. Остальной код не меняется: интерфейс уже есть,
-   достаточно заменить `private val localEngine: AiEngine = LocalAiEngine()`.
-2. **Осмысленный `LocalAiEngine`** — добавить ветку «обучись / запомни»,
-   которая честно объясняет, что локальный слой не обучается, и показывает
-   команду запуска обучения.
+   используется прямой native inference без шаблонной подмены.
+2. **Native inference errors** — сохранять точную причину отказа backend и показывать её в UI; не создавать синтетический ответ.
 3. **Системный промпт + профили моделей** — из roadmap, минимальная правка
    `OpenAiClient` и `SettingsDialog`.
 4. **Экспорт / импорт диалогов** — `ChatDao` уже отдаёт всё нужное, нужен
