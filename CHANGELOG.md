@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.29 — 2026-12-23
 
 ### Dependency provenance and backend synchronization
 
