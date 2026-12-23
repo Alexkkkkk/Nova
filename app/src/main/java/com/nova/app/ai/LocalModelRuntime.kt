@@ -53,7 +53,6 @@ data class RuntimeSnapshot(
  * Рантаймы живут в модуле :ai-local:
  *  - LiteRT-LM (.litertlm) — GPU/NPU, если модель есть и бэкенд поднялся;
  *  - Llamatik (.gguf)      — llama.cpp с MTP и KV-сессиями;
- *  - LocalAiEngine         — детерминированный fallback без модели (в ChatViewModel).
  *
  * Загрузка моделей остаётся здесь: у app-версии ModelManager есть докачка по Range
  * и проверка свободного места, которых нет у простого загрузчика из :ai-local.
@@ -190,7 +189,6 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     contextTokens = safeContext,
                     batchSize = profile?.batch ?: thermal.batchSize,
                     maxTokens = thermal.maxTokens,
-                    fallback = LocalAiEngine(),
                     prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads
                 )
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
@@ -200,7 +198,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         val memoryProfileApplied = profileApplied &&
                             native.applyMemoryProfile(profile.copy(context = safeContext))
                         if (!profileApplied || !memoryProfileApplied) {
-                            val reason = native.lastFallbackReason ?: "JNI не применил optimization profile"
+                            val reason = native.lastFailureReason ?: "JNI не применил optimization profile"
                             native.close()
                             error(reason)
                         }
