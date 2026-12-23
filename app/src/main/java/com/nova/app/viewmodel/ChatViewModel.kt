@@ -1023,6 +1023,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             RuntimeDiagnostics.mark(getApplication(), "generate:backend-disabled", reason, path)
             throw IllegalStateException(reason)
         }
+        // The app JNI adapter is llama.cpp and accepts GGUF only. A failed
+        // LiteRT initialization must stay a visible LiteRT error; never pass its
+        // container file to the unrelated GGUF loader.
+        if (!path.endsWith(".gguf", ignoreCase = true)) {
+            val reason = "Выбранная модель не является GGUF. Для неё требуется успешно запущенный LiteRT-LM runtime; JNI llama.cpp поддерживает только GGUF."
+            RuntimeDiagnostics.mark(getApplication(), "generate:wrong-backend-format", reason, path)
+            throw IllegalStateException(reason)
+        }
         RuntimeDiagnostics.mark(getApplication(), "generate:jni", "starting JNI generation", path)
         if (localEngine == null || localEnginePath != path) {
             localEngine?.close()
