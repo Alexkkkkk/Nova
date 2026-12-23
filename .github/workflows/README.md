@@ -6,10 +6,8 @@ This directory contains focused workflows governed by the repository-wide contra
 
 | Workflow | Trigger | Responsibility | Writes |
 |---|---|---|---|
-| `ci.yml` | main push, PR to main, weekly, manual | Python, Android, CodeQL, dependency audit, aggregate `build` gate | No |
+| `ci.yml` | main push, PR to main, weekly, manual | Python, Android, CodeQL, dependency audit, aggregate `build` gate; single validation/security pipeline | Security events |
 | `release.yml` | main push, `v*` tag | Verify exact-SHA CI, sign and publish APK | Release assets |
-| `codeql.yml` | weekly, manual | Standalone CodeQL scan | Security events |
-| `dependency-audit.yml` | weekly, manual | Standalone Python dependency audit | No |
 
 ## Pull request operations
 
@@ -18,8 +16,7 @@ This directory contains focused workflows governed by the repository-wide contra
 | `branch-sync.yml` | main push, PR events, every 6h, manual | Safely update same-repository PR branches; never force-push forks | PR branches |
 | `pr-readiness.yml` | main push, PR events, every 6h, manual | Advisory readiness and drift report; never merges | PR comments |
 | `dependabot-automerge.yml` | PR events | Merge eligible same-repository dependency PRs only after all five exact-SHA CI checks; sensitive paths require human review | PR merge |
-| `labeler.yml` | PR events | Add/remove managed labels from changed paths | Labels |
-| `auto-assign.yml` | PR opened | Assign same-repository PR author when permitted | Assignees |
+| `pull-request-automation.yml` | PR events | Assign PR author on open and maintain path-based labels | Assignees, labels |
 
 ## Repository care
 
@@ -36,7 +33,7 @@ This directory contains focused workflows governed by the repository-wide contra
 | Workflow | Trigger | Responsibility | Writes |
 |---|---|---|---|
 | `failure-triage.yml` | Completion of tracked workflows | One diagnostic issue per main-branch workflow; closes it after recovery | Issues |
-| `ci-auto-retry.yml` | CI/security/release completion | Retry failed jobs once; never checks out PR code | Actions retry |
+| `ci-auto-retry.yml` | Unified CI/release completion | Retry failed jobs once; never checks out PR code | Actions retry |
 | `screenshot.yml` | `screenshot/nova-version` push | Build app in emulator and upload screenshots | Artifacts |
 | `train.yml` | Manual only | Train model and sync metrics to `live` | `live` branch, artifacts |
 
