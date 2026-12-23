@@ -21,7 +21,7 @@ jobs:
     # never receive write-capable automation.
     if: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - name: Wait for all required checks on this exact commit
+      - name: Wait for all five unified CI checks on this exact commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -41,7 +41,7 @@ jobs:
             checks=$(gh api "repos/$REPOSITORY/commits/$PR_HEAD_SHA/check-runs?per_page=100")
             if jq -e '
               ["Python tests", "Android unit tests, lint and debug APK", "build",
-               "Audit Python dependencies", "Analyze Python", "CodeQL"] as $names
+               "CodeQL security analysis", "Dependency vulnerability audit"] as $names
               | [.check_runs[] | select(.name as $n | $names | index($n))]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
@@ -54,7 +54,7 @@ jobs:
 
             if jq -e '
               ["Python tests", "Android unit tests, lint and debug APK", "build",
-               "Audit Python dependencies", "Analyze Python", "CodeQL"] as $names
+               "CodeQL security analysis", "Dependency vulnerability audit"] as $names
               | [.check_runs[] | select(.name as $n | $names | index($n))]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
@@ -68,7 +68,7 @@ jobs:
           done
 
           if [ "$SECONDS" -ge "$deadline" ]; then
-            echo "Timed out waiting for all six required checks."
+            echo "Timed out waiting for all five unified CI checks."
             exit 1
           fi
 
