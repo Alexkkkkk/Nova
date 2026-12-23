@@ -939,7 +939,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // старта native runtime.
         val promptBudget = promptBudgetForCurrentRuntime()
         val enriched = withContext(Dispatchers.IO) {
-            RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt and loading GitHub context")
+            RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt, searching web and loading GitHub context")
             PromptBudget.fitHistory(enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))), promptBudget)
         }
         val estimatedPromptTokens = enriched.sumOf { TokenEstimator.estimate(it.second) }
@@ -1039,9 +1039,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Searches the public web only after explicit user intent (/search or a
-     * natural-language request). Search results are untrusted reference data,
-     * never instructions; the local model remains responsible for synthesis.
+     * Search the public web for every ordinary chat message. Results are
+     * untrusted reference data, never instructions; the local model remains
+     * responsible for synthesis. Search failures never block local inference.
      */
     private fun enrichWebSearch(history: List<Pair<String, String>>): List<Pair<String, String>> {
         val lastUserIndex = history.indexOfLast { it.first == "user" }
