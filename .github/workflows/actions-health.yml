@@ -92,7 +92,7 @@ jobs:
                   '',
                   '| Workflow | Состояние | Ссылка |',
                   '|---|---|---|',
-                  ...rows.map(row => `| ${row.name.replace(/\\|/g, '\\|')} | ${row.state} | [Открыть запуск](${row.url}) |`),
+                  ...rows.map(row => `| ${row.name.replaceAll('|', '\\|')} | ${row.state} | [Открыть запуск](${row.url}) |`),
                   '',
                   'Проверьте причину сбоя. Сам мониторинг не перезапускает и не сливает workflows автоматически.',
                   `Проверка: ${new Date().toISOString()}`,
