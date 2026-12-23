@@ -29,24 +29,24 @@ jobs:
 
             // Type labels. These rules only add labels; they never remove labels
             // selected by a maintainer.
-            if (/\\[bug\\]|\\bbug\\b|crash|exception|stack trace|не работает|ошибка|сбой|вылетает/.test(text)) {
+            if (/\[bug\]|\bbug\b|crash|exception|stack trace|не работает|ошибка|сбой|вылетает/.test(text)) {
               labels.add('bug');
             }
-            if (/\\[feat\\]|feature request|enhancement|предложени|добавить|новая функция|улучшить/.test(text)) {
+            if (/\[feat\]|feature request|enhancement|предложени|добавить|новая функция|улучшить/.test(text)) {
               labels.add('enhancement');
             }
-            if (/\\bquestion\\b|how to|как сделать|как настроить|вопрос/.test(text)) {
+            if (/\bquestion\b|how to|как сделать|как настроить|вопрос/.test(text)) {
               labels.add('question');
             }
 
             // Product-area labels.
             if (/android|смартфон|телефон|устройств|arm64|gradle/.test(text)) labels.add('android');
-            if (/compose|интерфейс|экран|кнопк|дизайн|ui\\b/.test(text)) labels.add('ui');
+            if (/compose|интерфейс|экран|кнопк|дизайн|ui\b/.test(text)) labels.add('ui');
             if (/api|provider|провайдер|sse|http|network|сеть|запрос/.test(text)) labels.add('network');
             if (/room|datastore|database|база данных|хранени|импорт данных/.test(text)) labels.add('storage');
-            if (/release|релиз|apk|верси\\w*|обновлени\\w*/.test(text)) labels.add('release');
-            if (/python|pytest|\\.py\\b/.test(text)) labels.add('python');
-            if (/github actions|workflow|\\bci\\b|pipeline|\\[automation\\]/.test(text) ||
+            if (/release|релиз|apk|верси\w*|обновлени\w*/.test(text)) labels.add('release');
+            if (/python|pytest|\.py\b/.test(text)) labels.add('python');
+            if (/github actions|workflow|\bci\b|pipeline|\[automation\]/.test(text) ||
                 issue.user?.type === 'Bot') labels.add('ci');
 
             if (labels.size) {
