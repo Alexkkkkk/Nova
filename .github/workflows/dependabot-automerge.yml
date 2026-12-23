@@ -73,7 +73,7 @@ jobs:
           fi
 
           labels=$(gh pr view "$PR_URL" --json labels --jq '.labels[].name')
-          if grep -Eq '^(no-automerge|release|security)$' <<<"$labels"; then
+          if grep -Eq '(^\.github/|^SECURITY\.md$|^gradle/|^gradle\.properties$|(^|/)(build|settings)\.gradle(\.kts)?$|^app/src/main/cpp/|^app/src/main/jniLibs/|^app/proguard-rules\.pro$|^scripts/|^app/src/main/assets/)' <<<"$files"; then
             echo "PR has a label requiring manual merge; leaving it open."
             exit 0
           fi
