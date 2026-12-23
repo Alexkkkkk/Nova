@@ -35,6 +35,8 @@ import com.nova.app.network.GitHubClient
 import com.nova.app.network.WebSearchClient
 import com.nova.app.network.WebSearchIntent
 import com.nova.app.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +128,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val agentExecutor = AgentExecutor(File(app.filesDir, "agent-workspace"))
     private val _agentTasks = MutableStateFlow<List<AgentTask>>(emptyList())
     val agentTasks: StateFlow<List<AgentTask>> = _agentTasks
+    private var agentTaskJob: kotlinx.coroutines.Job? = null
     private var localEngine: LlamaCppEngine? = null
     private var localEnginePath: String? = null
     private var localEngineFailedPath: String? = null
@@ -693,6 +696,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _error.value = "Укажите команду после /run"
             return
         }
+        if (agentTaskJob?.isActive == true) {
+            _error.value = "Дождитесь завершения текущей команды /run."
+            return
+        }
         val blocked = listOf("su ", "rm -rf /", ":(){", "mkfs", "reboot", "shutdown")
         if (blocked.any { normalized.lowercase().contains(it) }) {
             _error.value = "Команда заблокирована ради безопасности Android-песочницы."
@@ -700,29 +707,41 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         val task = AgentTask(System.currentTimeMillis(), normalized, AgentTaskStatus.WORKING)
         _agentTasks.value = (_agentTasks.value + task).takeLast(20)
-        viewModelScope.launch {
-            val result = runCatching { agentExecutor.run(normalized) }
-            val updated = result.fold(
-                onSuccess = { value ->
-                    task.copy(
-                        status = if (value.exitCode == 0 && !value.timedOut) AgentTaskStatus.DONE else AgentTaskStatus.FAILED,
-                        output = value.output,
-                        exitCode = value.exitCode
-                    )
-                },
-                onFailure = { error ->
-                    task.copy(status = AgentTaskStatus.FAILED, output = error.message ?: "Ошибка выполнения")
-                }
-            )
-            _agentTasks.value = _agentTasks.value.map { if (it.id == task.id) updated else it }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val value = agentExecutor.run(normalized)
+                val updated = task.copy(
+                    status = if (value.exitCode == 0 && !value.timedOut) AgentTaskStatus.DONE else AgentTaskStatus.FAILED,
+                    output = value.output,
+                    exitCode = value.exitCode
+                )
+                _agentTasks.value = _agentTasks.value.map { if (it.id == task.id) updated else it }
+            } catch (cancel: CancellationException) {
+                val updated = task.copy(
+                    status = AgentTaskStatus.CANCELLED,
+                    output = "Команда отменена."
+                )
+                _agentTasks.value = _agentTasks.value.map { if (it.id == task.id) updated else it }
+                throw cancel
+            } catch (error: Exception) {
+                val updated = task.copy(
+                    status = AgentTaskStatus.FAILED,
+                    output = error.message ?: "Ошибка выполнения"
+                )
+                _agentTasks.value = _agentTasks.value.map { if (it.id == task.id) updated else it }
+            } finally {
+                agentTaskJob = null
+            }
         }
+        agentTaskJob = job
+        job.start()
     }
 
     fun cancelAgentTask() {
+        val job = agentTaskJob ?: return
+        if (!job.isActive) return
+        job.cancel(CancellationException("Команда отменена пользователем"))
         agentExecutor.cancel()
-        _agentTasks.value = _agentTasks.value.map {
-            if (it.status == AgentTaskStatus.WORKING) it.copy(status = AgentTaskStatus.CANCELLED) else it
-        }
     }
 
     /** «Повторить»: удаляет выбранный ответ ассистента и генерирует новый по той же истории. */

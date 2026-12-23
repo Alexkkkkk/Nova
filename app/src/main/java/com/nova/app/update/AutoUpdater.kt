@@ -1,5 +1,6 @@
 package com.nova.app.update
 
+import com.nova.app.ai.ModelFileIntegrity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -325,13 +326,9 @@ object AutoUpdater {
                 }
             }
 
-            if (targetFile.exists() && !targetFile.delete()) {
-                throw IOException("Не удалось заменить ранее загруженный APK.")
-            }
-            if (!temporaryFile.renameTo(targetFile)) {
-                temporaryFile.copyTo(targetFile, overwrite = true)
-                if (!temporaryFile.delete()) temporaryFile.deleteOnExit()
-            }
+            // Replace the cached APK only after checksum and package verification.
+            // A failed move must not delete the previous verified download.
+            ModelFileIntegrity.replaceAtomically(temporaryFile, targetFile)
             completed = true
             targetFile
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
