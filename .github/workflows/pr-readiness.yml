@@ -1,0 +1,127 @@
+name: PR Readiness and Auto Adaptation Report
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: "37 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: nova-pr-readiness-${{ github.event.pull_request.number || 'scheduled' }}
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Inspect PR drift, checks and merge readiness
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const marker = '<!-- nova-pr-readiness -->';
+            const candidates = context.eventName === 'pull_request'
+              ? [context.payload.pull_request]
+              : await github.paginate(github.rest.pulls.list, {
+                  owner, repo, state: 'open', base: 'main', per_page: 100,
+                });
+
+            for (const pr of candidates) {
+              if (pr.state !== 'open' || pr.base.ref !== 'main') continue;
+
+              const number = pr.number;
+              const headSha = pr.head.sha;
+              const sameRepo = pr.head.repo?.full_name === `${owner}/${repo}`;
+              let comparison = null;
+              let checks = [];
+              let diagnostics = [];
+
+              try {
+                comparison = (await github.rest.repos.compareCommits({
+                  owner, repo, base: 'main', head: pr.head.ref,
+                })).data;
+              } catch (error) {
+                diagnostics.push(`Could not compare branch with main: ${error.message}`);
+              }
+
+              try {
+                const response = await github.rest.checks.listForRef({
+                  owner, repo, ref: headSha, per_page: 100,
+                });
+                checks = response.data.check_runs || [];
+              } catch (error) {
+                diagnostics.push(`Could not read check runs: ${error.message}`);
+              }
+
+              const failed = checks.filter(item =>
+                item.conclusion && !['success', 'neutral', 'skipped'].includes(item.conclusion)
+              );
+              const pending = checks.filter(item =>
+                item.status !== 'completed'
+              );
+              const behind = comparison?.behind_by ?? null;
+              const ahead = comparison?.ahead_by ?? null;
+              const conflict = pr.mergeable === false;
+              const ready = sameRepo && behind === 0 && !conflict &&
+                failed.length === 0 && pending.length === 0 && checks.length > 0;
+
+              const lines = [
+                marker,
+                '## Nova PR readiness report',
+                '',
+                `- **PR:** #${number} — ${pr.title}`,
+                `- **Branch:** \`${pr.head.ref}\` → \`main\``,
+                `- **Head:** \`${headSha}\``,
+                `- **Draft:** ${pr.draft ? 'yes' : 'no'}`,
+                `- **Same-repository branch:** ${sameRepo ? 'yes' : 'no'}`,
+                `- **Commits ahead / behind:** ${ahead ?? 'unknown'} / ${behind ?? 'unknown'}`,
+                `- **GitHub mergeable flag:** ${pr.mergeable === null ? 'not calculated' : String(pr.mergeable)}`,
+                `- **Checks:** ${checks.length} total; ${failed.length} failed; ${pending.length} pending`,
+                '',
+                ready
+                  ? '**Automated readiness:** no drift or failed checks detected. Human review and branch protection still apply.'
+                  : '**Automated readiness:** not ready; see blockers below.',
+                '',
+                '### Blockers',
+                ...(behind > 0 ? [`- Branch is ${behind} commit(s) behind main. Safe update was attempted by Automatic PR Branch Sync; if it cannot update, resolve conflicts without force-pushing.`] : []),
+                ...(conflict ? ['- GitHub reports merge conflicts. Resolve them manually and rerun CI.'] : []),
+                ...failed.map(item => `- Failed check: **${item.name}** — ${item.conclusion}. ${item.html_url || ''}`),
+                ...pending.map(item => `- Waiting check: **${item.name}** — ${item.status}.`),
+                ...(!sameRepo ? ['- Fork PR: automated branch modification is disabled for fork branches.'] : []),
+                ...diagnostics.map(item => `- Diagnostic: ${item}`),
+                ...(behind === 0 && !conflict && failed.length === 0 && pending.length === 0 && checks.length === 0
+                  ? ['- No check runs were found for this head commit; verify that required CI was triggered.'] : []),
+                '',
+                '> This report is advisory. It never merges PRs, changes source code, bypasses required checks, or deletes branches.',
+              ];
+
+              const body = lines.join('\n');
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: number, per_page: 100,
+              });
+              const previous = comments.find(comment =>
+                comment.user?.type === 'Bot' && comment.body?.includes(marker)
+              );
+
+              if (previous) {
+                await github.rest.issues.updateComment({
+                  owner, repo, comment_id: previous.id, body,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: number, body,
+                });
+              }
+
+              core.info(`Updated readiness report for PR #${number}: ${ready ? 'ready for human review' : 'blocked'}.`);
+            }
