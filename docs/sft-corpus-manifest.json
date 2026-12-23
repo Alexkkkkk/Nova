@@ -37,11 +37,6 @@
       "chars": 2087
     },
     {
-      "source": "docs/inference-p0-acceptance.md",
-      "sha256": "2da3dcbe706684a6f00993e17ac6ecd27e47cd2744c3cfeb70caa5d53e08e1f6",
-      "chars": 3737
-    },
-    {
       "source": "docs/AI_REPO_MANAGER.md",
       "sha256": "bbc049eef83e6dc355bcba43d0af41ece0b07e7680ef88a9c2b5346f6bfe8659",
       "chars": 2299
@@ -90,6 +85,11 @@
       "source": "docs/inference-optimization.md",
       "sha256": "9541aa2e0607298da4a9a7da4682c6adcdc2682ba81c8b9b57481acec5443b7d",
       "chars": 6171
+    },
+    {
+      "source": "docs/inference-p0-acceptance.md",
+      "sha256": "2da3dcbe706684a6f00993e17ac6ecd27e47cd2744c3cfeb70caa5d53e08e1f6",
+      "chars": 3737
     },
     {
       "source": "docs/kimi-k3.md",
