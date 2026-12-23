@@ -63,4 +63,4 @@ jobs:
               'This notification is not proof that the failure is a product bug.',
             ].join('\n');
 
-            await github.rest.issues.create({ owner, repo, title, body });
+            await github.rest.issues.create({ owner, repo, title, body, labels: ['ci'] });
