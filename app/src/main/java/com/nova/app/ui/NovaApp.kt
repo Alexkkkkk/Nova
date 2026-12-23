@@ -383,7 +383,7 @@ fun NovaApp(
                                 )
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    text = "Nova ищет в интернете перед каждым обычным ответом: текст сообщения отправляется DuckDuckGo, модель работает локально.",
+                                    text = "Nova использует интернет-поиск только по вашей явной просьбе. Обычные сообщения остаются на устройстве.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -443,7 +443,7 @@ fun NovaApp(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Напишите Nova… поиск включён автоматически /run команда") },
+                        placeholder = { Text("Напишите Nova… /search запрос /run команда") },
                         trailingIcon = {
                             IconButton(onClick = startVoiceInput) {
                                 Icon(
