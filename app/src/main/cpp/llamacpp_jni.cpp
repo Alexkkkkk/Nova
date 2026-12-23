@@ -14,8 +14,10 @@
 
 #include <cstdint>
 #include <chrono>
+#include <cmath>
 #include <atomic>
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -25,6 +27,33 @@
 
 #if defined(NOVA_WITH_LLAMACPP)
 #include "llama.h"
+
+bool parse_kv_type(const std::string& value, ggml_type* out) {
+    if (out == nullptr) return false;
+    if (value == "f16") { *out = GGML_TYPE_F16; return true; }
+    if (value == "q8_0") { *out = GGML_TYPE_Q8_0; return true; }
+    if (value == "q4_0") { *out = GGML_TYPE_Q4_0; return true; }
+    return false;
+}
+
+llama_batch make_single_sequence_batch(
+        const llama_token* tokens, int count, int start_position, int output_index) {
+    llama_batch batch = llama_batch_init(count, 0, 1);
+    if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
+        batch.seq_id == nullptr || batch.logits == nullptr) {
+        llama_batch_free(batch);
+        return {};
+    }
+    batch.n_tokens = count;
+    for (int i = 0; i < count; ++i) {
+        batch.token[i] = tokens[i];
+        batch.pos[i] = start_position + i;
+        batch.n_seq_id[i] = 1;
+        batch.seq_id[i][0] = 0;
+        batch.logits[i] = (i == output_index) ? 1 : 0;
+    }
+    return batch;
+}
 #endif
 
 #define NOVA_LOG_TAG "NovaLlamaJni"
@@ -39,6 +68,7 @@ namespace {
 struct Session {
     std::string model_path;
     int threads = 1;
+    int threads_batch = 1;
     int context_tokens = 2048;
     int batch_size = 128;
     int micro_batch_size = 128;
@@ -213,6 +243,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     jobject /* thiz */,
     jstring model_path,
     jint threads,
+    jint prefill_threads,
     jint context_tokens,
     jint batch_size) {
     const std::string path = jstring_to_utf8(env, model_path);
@@ -225,6 +256,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     auto session = std::make_shared<Session>();
     session->model_path = path;
     session->threads = threads > 0 ? threads : 1;
+    session->threads_batch = prefill_threads > 0 ? prefill_threads : session->threads;
     session->context_tokens = context_tokens > 0 ? context_tokens : 2048;
     session->batch_size = batch_size > 0 ? batch_size : 128;
 
@@ -247,7 +279,7 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
     ctx_params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
     ctx_params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     ctx_params.n_threads = session->threads;
-    ctx_params.n_threads_batch = session->threads;
+    ctx_params.n_threads_batch = session->threads_batch;
     ctx_params.flash_attn_type = session->flash_attention
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     ctx_params.type_k = GGML_TYPE_Q8_0;
@@ -259,8 +291,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
         return 0;
     }
 
-    NOVA_LOGW("init ok: %s, threads=%d, ctx=%d, batch=%d, kv_k=%s, kv_v=%s, flash_attn=%s, mmap=%s",
-              path.c_str(), session->threads, session->context_tokens, session->batch_size,
+    NOVA_LOGW("init ok: %s, threads=%d/%d, ctx=%d, batch=%d, kv_k=%s, kv_v=%s, flash_attn=%s, mmap=%s",
+              path.c_str(), session->threads, session->threads_batch, session->context_tokens, session->batch_size,
               session->cache_type_k.c_str(), session->cache_type_v.c_str(),
               session->flash_attention ? "true" : "auto", session->use_mmap ? "true" : "false");
     return register_session(std::move(session));
@@ -277,14 +309,14 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeInit(
 extern "C" JNIEXPORT jint JNICALL
 Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     JNIEnv* env, jobject /* thiz */, jlong handle,
-    jint threads, jint batch, jint micro_batch, jint context,
+    jint threads, jint prefill_threads, jint batch, jint micro_batch, jint context,
     jint gpu_layers, jboolean flash_attention) {
     auto session = session_from_handle(handle);
     if (session == nullptr) {
         throw_illegal_state(env, "LlamaCppEngine: null handle сессии");
         return -1;
     }
-    if (threads < 1 || batch < 1 || micro_batch < 1 || micro_batch > batch || context < 128) {
+    if (threads < 1 || prefill_threads < 1 || batch < 1 || micro_batch < 1 || micro_batch > batch || context < 128) {
         throw_illegal_state(env, "LlamaCppEngine: некорректный inference profile");
         return -1;
     }
@@ -294,12 +326,28 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     }
 #if defined(NOVA_WITH_LLAMACPP)
     std::lock_guard<std::mutex> guard(session->mu);
+    ggml_type type_k;
+    ggml_type type_v;
+    if (!parse_kv_type(session->cache_type_k, &type_k) ||
+        !parse_kv_type(session->cache_type_v, &type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: неизвестный сохранённый KV-cache type");
+        return -1;
+    }
+    if (session->threads == threads && session->threads_batch == prefill_threads &&
+        session->batch_size == batch && session->micro_batch_size == micro_batch &&
+        session->context_tokens == context &&
+        session->flash_attention == (flash_attention == JNI_TRUE)) {
+        return 0;
+    }
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(context);
     params.n_batch = static_cast<uint32_t>(std::min(batch, context));
     params.n_ubatch = static_cast<uint32_t>(std::min(micro_batch, batch));
     params.n_threads = threads;
-    params.n_threads_batch = threads;
+    params.n_threads_batch = prefill_threads;
+    // Preserve the validated K/V cache types selected by nativeApplyKvCache().
+    params.type_k = type_k;
+    params.type_v = type_v;
     params.flash_attn_type = flash_attention ? LLAMA_FLASH_ATTN_TYPE_ENABLED
                                              : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -310,13 +358,14 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyProfile(
     if (session->ctx != nullptr) llama_free(session->ctx);
     session->ctx = replacement;
     session->threads = threads;
+    session->threads_batch = prefill_threads;
     session->batch_size = batch;
     session->micro_batch_size = micro_batch;
     session->context_tokens = context;
     session->flash_attention = flash_attention == JNI_TRUE;
     return 0;
 #else
-    (void) threads; (void) batch; (void) micro_batch; (void) context; (void) flash_attention;
+    (void) threads; (void) prefill_threads; (void) batch; (void) micro_batch; (void) context; (void) flash_attention;
     throw_illegal_state(env, "LlamaCppEngine: stub-сборка без llama.cpp");
     return -1;
 #endif
@@ -356,22 +405,29 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
         return -2;
     }
 #if defined(NOVA_WITH_LLAMACPP)
-    const std::string type_k = jstring_to_utf8(env, cache_type_k);
-    const std::string type_v = jstring_to_utf8(env, cache_type_v);
-    auto cache_type = [](const std::string& value) {
-        if (value == "q8_0") return GGML_TYPE_Q8_0;
-        if (value == "q4_0") return GGML_TYPE_Q4_0;
-        return GGML_TYPE_F16;
-    };
+    const std::string requested_type_k = jstring_to_utf8(env, cache_type_k);
+    const std::string requested_type_v = jstring_to_utf8(env, cache_type_v);
+    ggml_type parsed_type_k;
+    ggml_type parsed_type_v;
+    if (!parse_kv_type(requested_type_k, &parsed_type_k) ||
+        !parse_kv_type(requested_type_v, &parsed_type_v)) {
+        throw_illegal_state(env, "LlamaCppEngine: неизвестный KV-cache type (допустимы f16, q8_0, q4_0)");
+        return -1;
+    }
     std::lock_guard<std::mutex> guard(session->mu);
+    if (session->cache_type_k == requested_type_k &&
+        session->cache_type_v == requested_type_v &&
+        session->flash_attention == (flash_attention == JNI_TRUE)) {
+        return 0;
+    }
     llama_context_params params = llama_context_default_params();
     params.n_ctx = static_cast<uint32_t>(session->context_tokens);
     params.n_batch = static_cast<uint32_t>(std::min(session->batch_size, session->context_tokens));
     params.n_ubatch = static_cast<uint32_t>(std::min(session->micro_batch_size, session->batch_size));
     params.n_threads = session->threads;
-    params.n_threads_batch = session->threads;
-    params.type_k = cache_type(type_k);
-    params.type_v = cache_type(type_v);
+    params.n_threads_batch = session->threads_batch;
+    params.type_k = parsed_type_k;
+    params.type_v = parsed_type_v;
     params.flash_attn_type = flash_attention == JNI_TRUE
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     llama_context* replacement = llama_init_from_model(session->model, params);
@@ -381,8 +437,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeApplyKvCache(
     }
     if (session->ctx != nullptr) llama_free(session->ctx);
     session->ctx = replacement;
-    session->cache_type_k = type_k;
-    session->cache_type_v = type_v;
+    session->cache_type_k = requested_type_k;
+    session->cache_type_v = requested_type_v;
     session->flash_attention = flash_attention == JNI_TRUE;
     return 0;
 #else
@@ -418,6 +474,13 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    if (max_tokens < 1 || max_tokens > 8192 || top_k < 0 ||
+        !std::isfinite(temperature) || temperature < 0.0f ||
+        !std::isfinite(top_p) || top_p < 0.0f || top_p > 1.0f) {
+        throw_illegal_state(env, "LlamaCppEngine: некорректные параметры генерации");
+        return nullptr;
+    }
+    const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
     session->cancel_generation.store(false);
     jclass callback_class = callback == nullptr ? nullptr : env->GetObjectClass(callback);
     jmethodID on_token = callback_class == nullptr
@@ -437,18 +500,17 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
-    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
-    if (llama_tokenize(session->vocab, text.c_str(), static_cast<int32_t>(text.size()),
-                       tokens.data(), n_prompt, add_special, parse_special) < 0) {
-        throw_illegal_state(env, "LlamaCppEngine: не удалось токенизировать промпт");
-        return nullptr;
-    }
-
-    const int context_size = static_cast<int>(llama_n_ctx(session->ctx));
+    // Reject oversized prompts before allocating their token buffer.
     if (n_prompt >= context_size) {
         const std::string message = "LlamaCppEngine: prompt занял " + std::to_string(n_prompt) +
             " токенов при n_ctx=" + std::to_string(context_size) + "; сократите историю/контекст";
         throw_illegal_state(env, message.c_str());
+        return nullptr;
+    }
+    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
+    if (llama_tokenize(session->vocab, text.c_str(), static_cast<int32_t>(text.size()),
+                       tokens.data(), n_prompt, add_special, parse_special) < 0) {
+        throw_illegal_state(env, "LlamaCppEngine: не удалось токенизировать промпт");
         return nullptr;
     }
     // Keep at least one position for generation and never send more decoded
@@ -474,29 +536,80 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string output;
-    output.reserve(static_cast<size_t>(max_tokens) * 4);
+    output.reserve(static_cast<size_t>(generation_limit) * 4);
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
     const auto prefill_started = std::chrono::steady_clock::now();
-    int decoded = 0;
-    while (decoded < generation_limit && !session->cancel_generation.load()) {
-        const int decode_status = llama_decode(session->ctx, batch);
+    // Bound each submitted chunk by both n_batch and n_ubatch. Positions,
+    // sequence membership and logits selection are explicit for every token.
+    const int prefill_chunk_size = std::max(
+        1, std::min({session->micro_batch_size, session->batch_size, context_size}));
+    int prefilled = 0;
+    for (int offset = 0; offset < n_prompt; offset += prefill_chunk_size) {
+        if (session->cancel_generation.load()) break;
+        const int count = std::min(prefill_chunk_size, n_prompt - offset);
+        const bool final_chunk = offset + count == n_prompt;
+        llama_batch prefill_batch = make_single_sequence_batch(
+            tokens.data() + offset, count, offset, final_chunk ? count - 1 : -1);
+        if (prefill_batch.n_tokens == 0) {
+            llama_sampler_free(sampler);
+            throw_illegal_state(env, "LlamaCppEngine: не удалось выделить prefill batch");
+            return nullptr;
+        }
+        const int decode_status = llama_decode(session->ctx, prefill_batch);
+        llama_batch_free(prefill_batch);
         if (decode_status != 0) {
             llama_sampler_free(sampler);
-            const std::string message = "LlamaCppEngine: llama_decode завершился с кодом " +
-                std::to_string(decode_status) + " на шаге " + std::to_string(decoded) +
-                " (prompt_tokens=" + std::to_string(n_prompt) +
+            const std::string message = "LlamaCppEngine: prefill llama_decode завершился с кодом " +
+                std::to_string(decode_status) + " (offset=" + std::to_string(offset) +
+                ", chunk_tokens=" + std::to_string(count) +
+                ", prompt_tokens=" + std::to_string(n_prompt) +
+                ", n_batch=" + std::to_string(session->batch_size) +
+                ", n_ubatch=" + std::to_string(session->micro_batch_size) +
                 ", n_ctx=" + std::to_string(context_size) + ")";
             NOVA_LOGW("%s", message.c_str());
             throw_illegal_state(env, message.c_str());
             return nullptr;
         }
+        prefilled += count;
+    }
+    const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - prefill_started).count();
+    NOVA_LOGW("prefill complete: prompt_tokens=%d, chunk=%d, ms=%lld, threads=%d/%d",
+              prefilled, prefill_chunk_size, static_cast<long long>(prefill_ms),
+              session->threads, session->threads_batch);
 
-        if (decoded == 0) {
-            const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - prefill_started).count();
-            NOVA_LOGW("prefill complete: prompt_tokens=%d, batch=%d, ms=%lld, threads=%d",
-                      n_prompt, session->batch_size, static_cast<long long>(prefill_ms), session->threads);
+    if (prefilled != n_prompt) {
+        llama_sampler_free(sampler);
+        return utf8_to_jstring(env, output);
+    }
+
+    // Prefill has produced logits only for the final prompt token. Each
+    // sampled token is then decoded at its explicit next position.
+    bool has_pending_token = false;
+    llama_token pending_token = 0;
+    int decoded = 0;
+    std::vector<char> piece(256);
+    while (decoded < generation_limit && !session->cancel_generation.load()) {
+        if (has_pending_token) {
+            llama_batch decode_batch = make_single_sequence_batch(
+                &pending_token, 1, n_prompt + decoded - 1, 0);
+            if (decode_batch.n_tokens == 0) {
+                llama_sampler_free(sampler);
+                throw_illegal_state(env, "LlamaCppEngine: не удалось выделить decode batch");
+                return nullptr;
+            }
+            const int decode_status = llama_decode(session->ctx, decode_batch);
+            llama_batch_free(decode_batch);
+            if (decode_status != 0) {
+                llama_sampler_free(sampler);
+                const std::string message = "LlamaCppEngine: decode завершился с кодом " +
+                    std::to_string(decode_status) + " на шаге " + std::to_string(decoded) +
+                    " (prompt_tokens=" + std::to_string(n_prompt) +
+                    ", n_ctx=" + std::to_string(context_size) + ")";
+                NOVA_LOGW("%s", message.c_str());
+                throw_illegal_state(env, message.c_str());
+                return nullptr;
+            }
         }
 
         llama_token id = llama_sampler_sample(sampler, session->ctx, -1);
@@ -504,13 +617,28 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             break;
         }
 
-        char piece[256];
-        const int piece_len = llama_token_to_piece(
-            session->vocab, id, piece, static_cast<int32_t>(sizeof(piece)), 0, true);
+        int piece_len = llama_token_to_piece(
+            session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        if (piece_len < 0) {
+            const size_t required = static_cast<size_t>(-static_cast<int64_t>(piece_len));
+            if (required == 0 || required > 1024 * 1024) {
+                llama_sampler_free(sampler);
+                throw_illegal_state(env, "LlamaCppEngine: некорректный размер token piece");
+                return nullptr;
+            }
+            piece.resize(required);
+            piece_len = llama_token_to_piece(
+                session->vocab, id, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+        }
+        if (piece_len < 0) {
+            llama_sampler_free(sampler);
+            throw_illegal_state(env, "LlamaCppEngine: token piece не помещается в динамический буфер");
+            return nullptr;
+        }
         if (piece_len > 0) {
-            output.append(piece, static_cast<size_t>(piece_len));
+            output.append(piece.data(), static_cast<size_t>(piece_len));
             if (on_token != nullptr) {
-                jstring token = utf8_to_jstring(env, std::string(piece, static_cast<size_t>(piece_len)));
+                jstring token = utf8_to_jstring(env, std::string(piece.data(), static_cast<size_t>(piece_len)));
                 if (token != nullptr) {
                     env->CallVoidMethod(callback, on_token, token);
                     env->DeleteLocalRef(token);
@@ -519,7 +647,8 @@ Java_com_nova_app_ai_LlamaCppEngine_nativeGenerate(
             }
         }
 
-        batch = llama_batch_get_one(&id, 1);
+        pending_token = id;
+        has_pending_token = true;
         ++decoded;
     }
 

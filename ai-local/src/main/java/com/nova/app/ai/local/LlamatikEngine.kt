@@ -1,12 +1,14 @@
 package com.nova.app.ai.local
 
 import android.util.Log
+import com.llamatik.core.platform.GenStream
 import com.llamatik.core.platform.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Параметры загрузки/сэмплинга Llamatik. */
@@ -32,9 +34,10 @@ data class LoadParams(
 /**
  * Движок на Llamatik (llama.cpp).
  *
- * Используется только публичный API LlamaBridge, зафиксированный в README проекта:
- * updateGenerateParams / initGenerateModel / initMtp / generateWithContextStream /
- * sessionSave / sessionLoad / sessionReset / nativeCancelGenerate / shutdown.
+ * Используется публичный API LlamaBridge:
+ * updateGenerateParams / initGenerateModel / applyChatTemplate / generateContinueStream /
+ * generateWithContextStream / initMtp / sessionSave / sessionLoad / sessionReset /
+ * nativeCancelGenerate / shutdown.
  *
  * Стриминг собран на лямбда-перегрузке generateWithContextStream: она не требует
  * реализовывать GenStream, поэтому не зависит от точных имён его методов.
@@ -49,6 +52,11 @@ class LlamatikEngine {
 
     val isLoaded: Boolean get() = loaded
     val mtpEnabled: Boolean get() = mtpActive
+
+    /** True when the last chat turn used Llamatik's prefix-matching KV continuation API. */
+    @Volatile
+    var lastGenerationUsedKvContinuationApi: Boolean = false
+        private set
 
     /** Причина последней неудачной загрузки — для точного сообщения в UI. */
     @Volatile
@@ -89,6 +97,11 @@ class LlamatikEngine {
             val ok = init.getOrDefault(false)
             if (!ok && lastError == null) lastError = "initGenerateModel вернул false"
             loaded = ok
+            if (ok) {
+                // A newly loaded model must not inherit the previous model/chat's
+                // process-global KV state.
+                runCatching { LlamaBridge.sessionReset() }
+            }
 
             if (ok && params.enableMtp) {
                 // initMtp вызывается строго после initGenerateModel: нужен готовый trunk-контекст.
@@ -128,6 +141,62 @@ class LlamatikEngine {
         awaitClose { runCatching { LlamaBridge.nativeCancelGenerate() } }
     }.flowOn(Dispatchers.Default)
 
+    /**
+     * Full-history chat path. Llamatik compares the new rendered prompt with its
+     * cached token prefix, trims only the divergent tail, and pre-fills the suffix.
+     * If the GGUF has no embedded chat template, retain the compatible context API.
+     */
+    fun streamChat(history: List<Pair<String, String>>, system: String): Flow<String> = callbackFlow {
+        if (!loaded) {
+            close(IllegalStateException("Модель Llamatik не загружена"))
+            return@callbackFlow
+        }
+        val messages = buildList {
+            add("system" to system)
+            history.filter { it.first != "system" && it.second.isNotBlank() }
+                .forEach { add(it.first to it.second) }
+        }
+        val prompt = runCatching {
+            LlamaBridge.applyChatTemplate(messages, addAssistantPrefix = true)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        val worker = launch(Dispatchers.IO) {
+            try {
+                if (prompt != null) {
+                    lastGenerationUsedKvContinuationApi = true
+                    LlamaBridge.generateContinueStream(prompt, object : GenStream {
+                        override fun onDelta(text: String) {
+                            if (text.isNotEmpty()) trySend(text)
+                        }
+                        override fun onComplete(): Unit { close() }
+                        override fun onError(message: String): Unit { close(IllegalStateException(message)) }
+                    })
+                } else {
+                    lastGenerationUsedKvContinuationApi = false
+                    val last = history.lastOrNull { it.first == "user" }?.second.orEmpty()
+                    val context = history.dropLast(1)
+                        .filter { it.second.isNotBlank() && it.first != "system" }
+                        .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
+                    LlamaBridge.generateWithContextStream(
+                        system = system,
+                        context = context,
+                        user = last,
+                        onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
+                        onDone = { close() },
+                        onError = { message -> close(IllegalStateException(message)) }
+                    )
+                }
+            } catch (error: Throwable) {
+                lastGenerationUsedKvContinuationApi = false
+                close(error)
+            }
+        }
+        awaitClose {
+            runCatching { LlamaBridge.nativeCancelGenerate() }
+            worker.cancel()
+        }
+    }.flowOn(Dispatchers.IO)
+
     fun embed(text: String): FloatArray? = runCatching { LlamaBridge.embed(text) }.getOrNull()
 
     fun resetSession(): Boolean = runCatching { LlamaBridge.sessionReset() }.getOrDefault(false)
@@ -138,6 +207,7 @@ class LlamatikEngine {
         if (mtpActive) runCatching { LlamaBridge.shutdownMtp() }
         mtpActive = false
         loaded = false
+        lastGenerationUsedKvContinuationApi = false
         runCatching { LlamaBridge.shutdown() }
     }
 

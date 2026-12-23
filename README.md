@@ -7,7 +7,7 @@
 [![CI](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/ci.yml)
 [![Release](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/Alexkkkkk/Nova/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Alexkkkkk/Nova?display_name=tag)](https://github.com/Alexkkkkk/Nova/releases)
-[![Version](https://img.shields.io/badge/version-v0.8.25-blue)](https://github.com/Alexkkkkk/Nova/releases/tag/v0.8.25)
+[![Version](https://img.shields.io/badge/version-v0.8.26-preview-blue)](https://github.com/Alexkkkkk/Nova/pull/126)
 [![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -107,6 +107,8 @@ docs/                   Документация, тестирование и и
 
 ### Документация
 
+- [Автономное саморазвитие: политика, фоновый цикл и ограничения](docs/self-development.md)
+- [Облачные AI-учителя: подключение и границы приватности](docs/cloud-teachers.md)
 - [Локальные backend, llama.cpp pin, model integrity и ограничения](docs/llamacpp-engine.md)
 - [Чек-лист тестирования на устройствах](docs/device-testing.md)
 - [Политика безопасности](SECURITY.md)

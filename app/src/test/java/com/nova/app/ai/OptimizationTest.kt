@@ -5,6 +5,7 @@ import com.nova.app.ai.opt.InferenceProfile
 import com.nova.app.ai.opt.OptimizationAdvisor
 import com.nova.app.ai.opt.OptimizationAuditLogger
 import com.nova.app.ai.opt.OptimizationDecision
+import com.nova.app.ai.opt.PerformanceScore
 import com.nova.app.ai.opt.SafetyGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -23,8 +24,22 @@ class OptimizationTest {
         first: Long,
         elapsed: Long,
         lowMemory: Boolean = false,
-        fallback: String? = null
-    ) = BenchmarkResult(profile, first, elapsed, 32, lowMemory, fallback)
+        fallback: String? = null,
+        qualityScore: Double? = 1.0
+    ) = BenchmarkResult(profile, first, elapsed, 32, lowMemory, fallback, qualityScore = qualityScore)
+
+    @Test fun profileSelectionRequiresMeasuredQualityAndRejectsRegressions() {
+        val profile = InferenceProfile.SAFE_BASELINE
+        val unscoredBaseline = BenchmarkResult(profile, 100, 200, 20)
+        val scoredCandidate = result(profile, 80, 190, qualityScore = 0.99)
+        assertNull(OptimizationAdvisor.choose(unscoredBaseline, listOf(scoredCandidate)))
+        assertNull(OptimizationAdvisor.chooseForMemory(unscoredBaseline, listOf(scoredCandidate)))
+
+        val baseline = result(profile, 100, 200, qualityScore = 0.95)
+        val regressed = result(profile, 80, 190, qualityScore = 0.94)
+        assertNull(OptimizationAdvisor.choose(baseline, listOf(regressed)))
+        assertNull(OptimizationAdvisor.chooseForMemory(baseline, listOf(regressed)))
+    }
 
     @Test fun choosesFastestWithinElapsedBudget() {
         val base = result(InferenceProfile.SAFE_BASELINE, 35_000, 45_000)
@@ -61,6 +76,112 @@ class OptimizationTest {
 
     @Test fun baselineUsesConsistentBatchValues() {
         assertEquals(InferenceProfile.SAFE_BASELINE.batch, InferenceProfile.SAFE_BASELINE.microBatch)
+    }
+
+    @Test fun thermalInferenceProfileCarriesSeparatePrefillThreads() {
+        val params = InferenceParams(
+            threads = 4,
+            maxTokens = 192,
+            contextTokens = 1024,
+            batchSize = 128,
+            prefillThreads = 6
+        )
+        assertEquals(4, params.threads)
+        assertEquals(6, params.prefillThreads)
+    }
+
+    @Test fun decodeAndPrefillThreadsRoundTripIndependently() {
+        val profile = InferenceProfile(threads = 2, prefillThreads = 6)
+        assertEquals(profile, InferenceProfile.fromJson(profile.toJson()))
+        assertEquals(2, profile.threads)
+        assertEquals(6, profile.prefillThreads)
+    }
+
+    @Test fun performanceScoringRejectsQualityRegressionMemoryAndThermalViolations() {
+        val baseline = PerformanceScore(100, 50.0, 10.0, 1_000, 0.90, 1)
+        val acceptable = PerformanceScore(80, 55.0, 12.0, 950, 0.91, 2)
+        val selected = OptimizationAdvisor.choosePerformance(
+            baseline, listOf(
+                acceptable,
+                PerformanceScore(60, 60.0, 15.0, 900, 0.89, 1),
+                PerformanceScore(70, 60.0, 15.0, 1_300, 0.95, 1),
+                PerformanceScore(65, 60.0, 15.0, 900, 0.95, 4)
+            ), memoryBudgetKb = 1_200, ttftLimitMs = 120, shortQuery = true
+        )
+        assertEquals(acceptable, selected)
+    }
+
+    @Test fun longQueryScoringBalancesPrefillAndDecodeThroughput() {
+        val baseline = PerformanceScore(120, 10.0, 10.0, 1_000, 0.90, 1)
+        val prefillHeavy = PerformanceScore(110, 30.0, 8.0, 950, 0.91, 2)
+        val balanced = PerformanceScore(115, 15.0, 15.0, 940, 0.92, 2)
+        assertEquals(
+            balanced,
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(prefillHeavy, balanced),
+                memoryBudgetKb = 1_200, ttftLimitMs = 150, shortQuery = false
+            )
+        )
+        assertTrue(balanced.balancedTokensPerSecond > prefillHeavy.balancedTokensPerSecond)
+    }
+
+    @Test fun performanceScoringRejectsCandidatesThatRegressEveryPerformanceMetric() {
+        val baseline = PerformanceScore(100, 20.0, 20.0, 1_000, 0.90, 1)
+        val slower = PerformanceScore(110, 18.0, 18.0, 900, 0.95, 1)
+        assertNull(
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(slower),
+                memoryBudgetKb = 1_200, ttftLimitMs = 150, shortQuery = false
+            )
+        )
+    }
+
+    @Test fun performanceScoringPrioritizesDecodeThroughputForLongQueries() {
+        val baseline = PerformanceScore(100, 50.0, 10.0, 1_000, 0.90, 1)
+        val faster = PerformanceScore(110, 55.0, 16.0, 950, 0.92, 2)
+        val lowerLatency = PerformanceScore(75, 55.0, 12.0, 900, 0.91, 1)
+        assertEquals(
+            faster,
+            OptimizationAdvisor.choosePerformance(
+                baseline, listOf(lowerLatency, faster),
+                memoryBudgetKb = 1_200, ttftLimitMs = 120, shortQuery = false
+            )
+        )
+    }
+
+
+    @Test fun memoryChoiceUsesPeakPssInsteadOfOnlyEndOfRunSample() {
+        val baseline = result(InferenceProfile.SAFE_BASELINE, 20_000, 40_000)
+            .copy(pssKb = 1_000_000, peakPssKb = 1_200_000)
+        val misleadingLowEndSample = result(InferenceProfile(context = 768), 21_000, 41_000)
+            .copy(pssKb = 800_000, peakPssKb = 1_250_000)
+        val actualLowerPeak = result(InferenceProfile(context = 512), 22_000, 42_000)
+            .copy(pssKb = 950_000, peakPssKb = 1_100_000)
+
+        assertEquals(actualLowerPeak, OptimizationAdvisor.chooseForMemory(
+            baseline, listOf(misleadingLowEndSample, actualLowerPeak)
+        ))
+    }
+
+    @Test fun benchmarkResultRetainsPeakMemoryAndThermalSamples() {
+        val result = BenchmarkResult(
+            profile = InferenceProfile.SAFE_BASELINE,
+            firstChunkMs = 100,
+            elapsedMs = 500,
+            outputTokens = 10,
+            pssKb = 900,
+            pssBeforeKb = 700,
+            peakPssKb = 1_100,
+            thermalStatusStart = 1,
+            thermalStatusEnd = 2,
+            thermalHeadroomStart = 0.4f,
+            thermalHeadroomEnd = 0.6f
+        )
+        assertEquals(1_100L, result.peakPssKb)
+        assertEquals(1, result.thermalStatusStart)
+        assertEquals(2, result.thermalStatusEnd)
+        assertEquals(0.4f, result.thermalHeadroomStart!!, 0.001f)
+        assertEquals(0.6f, result.thermalHeadroomEnd!!, 0.001f)
     }
 
     @Test fun memoryChoicePrefersLowerPssWithinLatencyBudget() {
@@ -153,6 +274,9 @@ class OptimizationTest {
         )
         assertEquals(200L, result.pssDeltaKb)
         assertEquals(10.0, result.tokensPerSecond, 0.001)
+        assertEquals(1_000L, result.ttftMs)
+        assertTrue(result.ttftIsCallbackProxy)
+        assertTrue(result.outputTokensAreEstimated)
     }
 
     @Test fun auditLoggerKeepsConcurrentDecisionRecordsAsCompleteJsonLines() {
@@ -191,6 +315,7 @@ class OptimizationTest {
             val json = JSONObject(line)
             assertTrue(json.getString("modelHash").startsWith("model-"))
             assertTrue(json.getJSONObject("baseline").has("pssDeltaKb"))
+            assertTrue(json.getJSONObject("baseline").has("peakPssKb"))
         }
     }
 }

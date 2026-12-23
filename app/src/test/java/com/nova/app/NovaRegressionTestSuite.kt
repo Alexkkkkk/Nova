@@ -4,6 +4,8 @@ import com.nova.app.agent.AgentExecutorTest
 import com.nova.app.ai.LlamaPromptTest
 import com.nova.app.ai.LocalAiEngineTest
 import com.nova.app.ai.MemoryGuardTest
+import com.nova.app.ai.MemoryLearningTest
+import com.nova.app.ai.MemoryManagerDatabaseTest
 import com.nova.app.ai.MemoryPressurePolicyTest
 import com.nova.app.ai.ModelCatalogTest
 import com.nova.app.ai.ModelFileIntegrityTest
@@ -11,6 +13,7 @@ import com.nova.app.ai.OptimizationTest
 import com.nova.app.ai.PromptBudgetTest
 import com.nova.app.ai.TokenEstimatorTest
 import com.nova.app.update.AutoUpdaterTest
+import com.nova.app.learning.SelfDevelopmentPolicyTest
 import org.junit.runner.RunWith
 import org.junit.runners.Suite
 
@@ -27,12 +30,15 @@ import org.junit.runners.Suite
     LlamaPromptTest::class,
     LocalAiEngineTest::class,
     MemoryGuardTest::class,
+    MemoryLearningTest::class,
+    MemoryManagerDatabaseTest::class,
     MemoryPressurePolicyTest::class,
     ModelCatalogTest::class,
     ModelFileIntegrityTest::class,
     OptimizationTest::class,
     PromptBudgetTest::class,
     TokenEstimatorTest::class,
-    AutoUpdaterTest::class
+    AutoUpdaterTest::class,
+    SelfDevelopmentPolicyTest::class
 )
 class NovaRegressionTestSuite

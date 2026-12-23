@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 291,
+  "dialogues": 316,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "56af4e1d4a54989282837a9e64868ad234089eff3b6911daf76c545b9f0c9b27",
-      "chars": 11031
+      "sha256": "3330fb7f1ee4285e9aa3678bfd9df9f8e7a9594f3888a2d84a0b5a103a4b0350",
+      "chars": 11202
     },
     {
       "source": "CONTRIBUTING.md",
@@ -50,6 +50,11 @@
       "source": "docs/ai-memory-quality-research.md",
       "sha256": "cdc607af9d4628bc0b8eb483f1302e50af0808d57844cdb0f7226d0a25cfde70",
       "chars": 3624
+    },
+    {
+      "source": "docs/cloud-teachers.md",
+      "sha256": "250336a892205f76ccd73eb8f7ba0b9b18d78a5fe6080270eb2fe952139b0bb7",
+      "chars": 2170
     },
     {
       "source": "docs/code-review.md",
@@ -97,6 +102,11 @@
       "chars": 3298
     },
     {
+      "source": "docs/local-self-learning.md",
+      "sha256": "c73a4eb6cdb371b7483fc59a5214181af0999b3422f44ff2049446cff060b6f3",
+      "chars": 4122
+    },
+    {
       "source": "docs/memory-budget-model.md",
       "sha256": "4a9ac257ba14977155d091e7b143d1ef9b5272930d17e3242ea7c10c4957ae99",
       "chars": 3604
@@ -135,6 +145,11 @@
       "source": "docs/seedlm.md",
       "sha256": "b851e99cfc76124874eaeac74cb45703d6b96b90968ae24f392c59df210fd434",
       "chars": 3763
+    },
+    {
+      "source": "docs/self-development.md",
+      "sha256": "9fb1a9c51a14367db9b706c8c19fc99eebdd620c4ff3e543df34d89f2d89e658",
+      "chars": 1837
     }
   ],
   "split": "deterministic train/val via training.validate_corpus.split_train_val (val_ratio, seed)"

@@ -2,9 +2,9 @@ name: Dependency Vulnerability Audit
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**', 'followup/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'feature/**', 'followup/**']
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:

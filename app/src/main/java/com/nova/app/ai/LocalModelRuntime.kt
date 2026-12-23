@@ -43,7 +43,8 @@ data class RuntimeSnapshot(
     val backend: String? = null,
     val mtpEnabled: Boolean = false,
     val optimizationProfile: String = "SAFE_BASELINE",
-    val pssKb: Long = 0
+    val pssKb: Long = 0,
+    val backendFallbackReason: String? = null
 )
 
 /**
@@ -84,7 +85,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
      */
     suspend fun <T> withModelReplacement(block: suspend () -> T): T =
         operationMutex.withLock {
-            loadMutex.withLock { close() }
+            // Lock out generation/initialization, but do not retire the active
+            // runtime yet. The caller stages and validates the replacement first,
+            // then closes engines immediately before mutating a mapped model file.
             block()
         }
 
@@ -93,7 +96,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         RuntimeDiagnostics.mark(
             context,
             "initialize:enter",
-            "operation=$operationId; profile=${profile?.let { "threads=${it.threads},batch=${it.batch},context=${it.context}" } ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
+            "operation=$operationId; profile=${profile?.let { "threads=${it.threads}/${it.prefillThreads},batch=${it.batch},context=${it.context}" } ?: "SAFE_BASELINE"}; current=${current?.id ?: "none"}; ready=${isReady()}",
             spec.fileName
         )
         loadMutex.withLock {
@@ -134,17 +137,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             // и веса уже упакованы внутри .litertlm.
             if (spec.engine == EngineType.LLAMATIK && !memory.allow) error(memory.reason)
 
-            // Preflight succeeded: now it is safe to retire the previous JNI
-            // fallback and let UnifiedEngine replace its currently loaded model.
-            fallbackEngine?.close()
-            fallbackEngine = null
-            current = null
+            // Keep both previously published runtimes alive until a candidate
+            // backend has initialized successfully. UnifiedEngine performs its own
+            // staged swap; the JNI fallback is retired only after the new backend commits.
             RuntimeDiagnostics.mark(context, "initialize:llamatik-load", "opening native model", file.absolutePath, safeContext)
             val ok = try {
                 engine.loadFile(
                     file.absolutePath,
                     spec.toLocalSpec(),
-                    useGpu = false,
+                    // LiteRT-LM models should attempt GPU first; LiteRtEngine.load() falls back to CPU.
+                    // GGUF/Llamatik ignores this flag and must use its own native backend policy.
+                    useGpu = spec.engine == EngineType.LITERT,
                     contextTokensOverride = safeContext,
                     threadsOverride = profile?.threads ?: thermal.threads,
                     maxTokensOverride = thermal.maxTokens,
@@ -162,7 +165,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 )
                 false
             }
-            if (!ok) {
+            if (!ok && spec.engine == EngineType.LLAMATIK) {
                 // Запасной путь: собственный JNI-движок приложения (llama.cpp из cpp/),
                 // он не зависит от библиотеки Llamatik и уже собран в APK.
                 val native = LlamaCppEngine(
@@ -171,7 +174,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     contextTokens = safeContext,
                     batchSize = profile?.batch ?: thermal.batchSize,
                     maxTokens = thermal.maxTokens,
-                    fallback = LocalAiEngine()
+                    fallback = LocalAiEngine(),
+                    prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads
                 )
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
                 if (native.nativeAvailable && native.probe()) {
@@ -185,11 +189,15 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                             error(reason)
                         }
                     }
+                    // The JNI candidate is now ready; retire the previous
+                    // UnifiedEngine runtime and any previous JNI fallback only now.
+                    engine.close()
                     fallbackEngine?.close()
                     fallbackEngine = native
                     current = spec
                     val effectiveInference = thermal.copy(
                         threads = profile?.threads ?: thermal.threads,
+                        prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads,
                         batchSize = profile?.batch ?: thermal.batchSize,
                         contextTokens = safeContext
                     )
@@ -203,17 +211,24 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         pssKb = MemoryMetrics.currentPssKb(context)
                     )
                     _state.value = LocalAiState.Ready(spec)
-                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
+                    RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}/${effectiveInference.prefillThreads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
                 RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
                 native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
+            if (!ok) {
+                // A .litertlm file must never be sent to the GGUF-only JNI loader.
+                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF fallback неприменим")
+            }
 
+            fallbackEngine?.close()
+            fallbackEngine = null
             current = spec
             val effectiveInference = thermal.copy(
                 threads = profile?.threads ?: thermal.threads,
+                prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads,
                 batchSize = profile?.batch ?: thermal.batchSize,
                 contextTokens = safeContext
             )
@@ -230,13 +245,14 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 backend = engine.backendName,
                 mtpEnabled = engine.mtpEnabled,
                 optimizationProfile = appliedProfile,
+                backendFallbackReason = engine.backendFallbackReason,
                 pssKb = MemoryMetrics.currentPssKb(context)
             )
             _state.value = LocalAiState.Ready(spec)
             RuntimeDiagnostics.mark(
                 context,
                 "ready:${engine.backendName ?: "native"}",
-                "native runtime ready; profile=${thermal.deviceProfile}; optimizationProfile=$appliedProfile; threads=${effectiveInference.threads}; batch=${effectiveInference.batchSize}; maxTokens=${effectiveInference.maxTokens}; context=${effectiveInference.contextTokens}; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
+                "native runtime ready; profile=${thermal.deviceProfile}; optimizationProfile=$appliedProfile; threads=${effectiveInference.threads}; prefillThreadsActual=${if (engine.backendName.equals("Llamatik", ignoreCase = true)) "same-as-decode" else "backend-managed"}; batch=${effectiveInference.batchSize}; maxTokens=${effectiveInference.maxTokens}; context=${effectiveInference.contextTokens}; thermalStatus=${thermal.thermalStatus}; thermalHeadroom=${thermal.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; backendFallbackReason=${engine.backendFallbackReason ?: "none"}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false",
                 file.absolutePath,
                 safeContext
             )
@@ -325,7 +341,12 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         val backendName = engine.backendName ?: "native"
         val inference = _snapshot.value.inference
         val inferenceInfo = inference?.let {
-                "profile=${it.deviceProfile}; threads=${it.threads}; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=runtime-default; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
+                val prefillThreadsActual = when (backendName) {
+                    "llama.cpp (JNI)" -> it.prefillThreads.toString()
+                    "Llamatik" -> "same-as-decode"
+                    else -> "backend-managed"
+                }
+                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvContinuationApiUsedLastTurn}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
@@ -374,7 +395,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         RuntimeDiagnostics.mark(
                             context,
                             "generate:$backendKey-complete",
-                            "stream completed; backend=$backendName; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
+                            "stream completed; backend=$backendName; kvContinuationApi=${engine.kvContinuationApiUsedLastTurn}; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
                             current?.fileName ?: ""
                         )
                     }

@@ -108,6 +108,8 @@ import com.nova.app.viewmodel.ChatViewModel
 import com.nova.app.viewmodel.UiMessage
 import io.noties.markwon.Markwon
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -879,6 +881,7 @@ fun SettingsDialog(
     val localModelPath by vm.localModelPath.collectAsState()
     val githubState by vm.githubState.collectAsState()
     val memories by vm.memories.collectAsState()
+    val memoryCandidates by vm.memoryCandidates.collectAsState()
     val aiLayers by vm.aiLayers.collectAsState()
     val runtimeSnapshot by vm.runtimeSnapshot.collectAsState()
     val optimizationState by vm.optimizationState.collectAsState()
@@ -933,11 +936,24 @@ fun SettingsDialog(
                     }
                 }
                 Text(
-                    "Внешние AI-провайдеры отключены. Nova работает только с собственным " +
-                        "AI-слоем на устройстве и не отправляет сообщения в интернет.",
+                    "Облачные учителя подключаются отдельно. API-ключи хранятся в зашифрованном Android Keystore-хранилище. " +
+                        "Сами по себе ключи не включают отправку истории чатов: передача данных должна запускаться отдельным действием.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val cloudSettings = remember(context) { com.nova.app.data.SettingsRepository.get(context) }
+                Text("Облачные AI-провайдеры", style = MaterialTheme.typography.titleSmall)
+                listOf(
+                    "openai" to "OpenAI",
+                    "gemini" to "Google Gemini",
+                    "anthropic" to "Anthropic Claude",
+                    "deepseek" to "DeepSeek",
+                    "qwen" to "Qwen",
+                    "grok" to "xAI Grok",
+                    "mistral" to "Mistral"
+                ).forEach { (providerId, title) ->
+                    CloudProviderCredentialRow(providerId, title, cloudSettings)
+                }
                 Text(
                     "Собственный AI-слой",
                     style = MaterialTheme.typography.titleSmall,
@@ -1015,13 +1031,75 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val selfDevelopmentPolicy = remember(context) {
+                    com.nova.app.data.SettingsRepository.get(context).selfDevelopmentSettings
+                }
                 Text(
-                    "Память хранится только на устройстве. Напишите в чате «Запомни: ...», " +
-                        "чтобы добавить подтверждённый факт.",
+                    "Политика: Wi-Fi only · доверенные публичные источники · фоновая работа только при зарядке · подтверждение личных данных и изменений кода включено.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    if (selfDevelopmentPolicy.automaticTraining)
+                        "Автообучение: автоматическая локальная подготовка JSONL только из ответов с вашей оценкой 👍. LoRA-обучение весов выполняется на ПК/Colab; Android не запускает его."
+                    else "Автоматическая подготовка обучающих данных выключена.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Память хранится только на устройстве. Команда «Запомни: ...» добавляет факт сразу; " +
+                        "устойчивые предпочтения Nova предлагает сохранить на подтверждение.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Nova предлагает запомнить важные предпочтения и долгосрочные сведения. " +
+                        "Ничего из предложений не попадёт в память без вашего подтверждения.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (memoryCandidates.isNotEmpty()) {
+                    Text("Ожидают подтверждения: ${memoryCandidates.size}", style = MaterialTheme.typography.titleSmall)
+                    memoryCandidates.forEach { candidate ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(candidate.fact, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Уверенность эвристики: ${(candidate.confidence * 100).toInt()}% · требуется ваше решение",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { vm.approveMemoryCandidate(candidate.id) }) {
+                                        Text("Запомнить")
+                                    }
+                                    TextButton(onClick = { vm.rejectMemoryCandidate(candidate.id) }) {
+                                        Text("Не запоминать")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Text("Сохранено фактов: ${memories.size}", style = MaterialTheme.typography.bodySmall)
+                memories.forEach { memory ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            memory.fact,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = { vm.deleteMemory(memory.id) }) {
+                            Text("Удалить")
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1278,4 +1356,97 @@ fun GitHubPublishDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
 private fun codeFromAssistantReply(reply: String): String {
     val blocks = Regex("(?s)```[^\\n]*\\n(.*?)\\n```").findAll(reply.trim()).toList()
     return if (blocks.size == 1) blocks.single().groupValues[1] else reply
+}
+
+
+@Composable
+private fun CloudProviderCredentialRow(
+    providerId: String,
+    title: String,
+    settings: com.nova.app.data.SettingsRepository
+) {
+    var apiKey by remember(providerId) { mutableStateOf("") }
+    var saved by remember(providerId) { mutableStateOf(settings.hasCloudTeacherApiKey(providerId)) }
+    var testing by remember(providerId) { mutableStateOf(false) }
+    var testResult by remember(providerId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it.take(512) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            placeholder = { Text(if (saved) "Ключ сохранён · введите новый для замены" else "API-ключ") },
+            label = { Text("Секретный ключ") }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            if (saved) {
+                TextButton(onClick = {
+                    settings.clearCloudTeacherApiKey(providerId)
+                    apiKey = ""
+                    saved = false
+                }) { Text("Удалить ключ") }
+            }
+            TextButton(
+                enabled = apiKey.isNotBlank(),
+                onClick = {
+                    settings.setCloudTeacherApiKey(providerId, apiKey)
+                    apiKey = ""
+                    saved = true
+                    testResult = null
+                }
+            ) { Text("Сохранить ключ") }
+            if (saved) {
+                TextButton(
+                    enabled = !testing,
+                    onClick = {
+                        scope.launch {
+                            testing = true
+                            testResult = runCatching {
+                                val provider = com.nova.app.network.CloudTeacherProvider.fromId(providerId)
+                                    ?: error("Неизвестный провайдер")
+                                withContext(Dispatchers.IO) {
+                                    com.nova.app.network.CloudTeacherClient().complete(
+                                        provider = provider,
+                                        apiKey = settings.cloudTeacherApiKey(providerId),
+                                        messages = listOf(
+                                            com.nova.app.network.TeacherMessage(
+                                                "user",
+                                                "Ответь одним словом: OK"
+                                            )
+                                        ),
+                                        maxOutputTokens = 16
+                                    )
+                                }
+                            }.fold(
+                                onSuccess = { "Подключение работает: " + it.take(80) },
+                                onFailure = { "Ошибка подключения: " + (it.message ?: "неизвестная ошибка") }
+                            )
+                            testing = false
+                        }
+                    }
+                ) { Text(if (testing) "Проверка…" else "Проверить ключ") }
+            }
+        }
+        Text(
+            if (saved) "Ключ сохранён локально в зашифрованном виде" else "Не подключён",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        testResult?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Подключение")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }

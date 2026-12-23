@@ -33,8 +33,8 @@ android {
         // targetSdk оставлен 35: поведенческие требования API 37
         // подключим отдельным PR после ручного тестирования.
         targetSdk = 35
-        versionCode = 64
-        versionName = "0.8.25"
+        versionCode = 65
+        versionName = "0.8.26"
         // Название приложения в системе берётся из этого же versionName:
         // «Nova 0.5.0» — без второго места, где версию нужно править вручную.
         manifestPlaceholders["appVersionName"] = versionName ?: "dev"
@@ -137,4 +137,5 @@ dependencies {
     implementation("io.noties.markwon:core:4.6.2")
     implementation("androidx.security:security-crypto:1.1.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
+    implementation("androidx.work:work-runtime-ktx:2.11.1")
 }

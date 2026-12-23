@@ -18,6 +18,8 @@ class UnifiedEngine(
     private var llamatik: LlamatikEngine? = null
     private var litert: LiteRtEngine? = null
     private var active: ModelSpec? = null
+    private var activePath: String? = null
+    private var activeLlamatikParams: LoadParams? = null
 
     /** Последняя причина отказа загрузки, пригодная для UI и CrashReporter. */
     var lastLoadError: String? = null
@@ -33,12 +35,19 @@ class UnifiedEngine(
             else -> null
         }
 
+    /** GPU→CPU fallback reason for diagnostics; null when the requested backend stayed active. */
+    val backendFallbackReason: String? get() = litert?.fallbackReason
+
     val mtpEnabled: Boolean get() = llamatik?.mtpEnabled == true
+    val kvContinuationApiUsedLastTurn: Boolean get() = llamatik?.lastGenerationUsedKvContinuationApi == true
 
     /** Загружает модель из каталога приложения (filesDir/models/<fileName>). */
     suspend fun load(spec: ModelSpec, useGpu: Boolean = true): Boolean {
         val file = ModelManager(context).modelFile(spec)
-        if (!file.isFile) return false
+        if (!file.isFile) {
+            lastLoadError = "Файл модели не найден: ${file.absolutePath}"
+            return false
+        }
         return loadFile(file.absolutePath, spec, useGpu)
     }
 
@@ -53,57 +62,111 @@ class UnifiedEngine(
         batchSizeOverride: Int? = null
     ): Boolean {
         lastLoadError = null
-        closeActive()
         val file = File(path)
-        if (!file.isFile) {
-            lastLoadError = "Файл модели не найден: $path"
+        if (!file.isFile || file.length() < 4L) {
+            lastLoadError = "Файл модели отсутствует или слишком мал: $path"
             return false
         }
 
         return when (spec.engineType) {
             EngineType.LLAMATIK -> {
+                if (!hasGgufHeader(file)) {
+                    lastLoadError = "Файл не имеет заголовка GGUF: $path"
+                    return false
+                }
                 val thermal = ThermalScheduler(context).current()
-                val contextTokens = contextTokensOverride ?: thermal.contextTokens
+                val params = LoadParams(
+                    contextLength = minOf(spec.contextLength, contextTokensOverride ?: thermal.contextTokens),
+                    threads = threadsOverride ?: thermal.threads,
+                    batchSize = batchSizeOverride ?: thermal.batchSize,
+                    maxTokens = maxTokensOverride ?: thermal.maxTokens,
+                    useMmap = true,
+                    enableMtp = false
+                )
+
+                // LlamaBridge is process-global. A second GGUF cannot be staged next
+                // to the active one, so replace sequentially and keep enough metadata
+                // to reload the old model if the candidate fails.
+                val replacingLlamatik = active?.engineType == EngineType.LLAMATIK && llamatik != null
+                val previousSpec = active
+                val previousPath = activePath
+                val previousParams = activeLlamatikParams
+                if (replacingLlamatik) {
+                    llamatik?.close()
+                    llamatik = null
+                    active = null
+                    activePath = null
+                    activeLlamatikParams = null
+                }
+
+                suspend fun restorePrevious(reason: String): Boolean {
+                    if (!replacingLlamatik || previousSpec == null ||
+                        previousPath.isNullOrBlank() || previousParams == null) {
+                        lastLoadError = reason
+                        return false
+                    }
+                    val restored = LlamatikEngine()
+                    if (restored.load(previousPath, previousParams)) {
+                        llamatik = restored
+                        active = previousSpec
+                        activePath = previousPath
+                        activeLlamatikParams = previousParams
+                        lastLoadError = "$reason Предыдущая модель восстановлена."
+                        return false
+                    }
+                    val restoreError = restored.lastError ?: "ошибка повторной инициализации"
+                    restored.close()
+                    lastLoadError = "$reason Не удалось восстановить предыдущую модель: $restoreError"
+                    return false
+                }
+
                 val repack = MemoryGuard.decide(
                     context = context,
                     modelSizeBytes = file.length(),
-                    kvBytes = spec.kvBytes(minOf(spec.contextLength, contextTokens)),
+                    kvBytes = spec.kvBytes(minOf(spec.contextLength, params.contextLength)),
                     quantIsRepackEligible = MemoryGuard.isRepackEligible(spec.quantName)
                 )
                 if (repack.requiredMb > repack.availableMb) {
-                    lastLoadError = "Недостаточно RAM для GGUF: требуется около ${repack.requiredMb} МБ, доступно ${repack.availableMb} МБ"
+                    val reason = "Недостаточно RAM для GGUF: требуется около ${repack.requiredMb} МБ, доступно ${repack.availableMb} МБ"
+                    if (replacingLlamatik) restorePrevious(reason) else {
+                        lastLoadError = reason
+                        false
+                    }
                     return false
                 }
-                val engine = LlamatikEngine()
-                val ok = engine.load(
-                    modelPath = path,
-                    params = LoadParams(
-                        contextLength = minOf(spec.contextLength, contextTokens),
-                        threads = threadsOverride ?: thermal.threads,
-                        batchSize = batchSizeOverride ?: thermal.batchSize,
-                        maxTokens = maxTokensOverride ?: thermal.maxTokens,
-                        // repack удваивает mmap-образ — при нехватке памяти отключаем.
-                        useMmap = true,
-                        // Keep MTP out of the baseline. Its effect must be measured
-                        // independently from the memory/repack decision.
-                        enableMtp = false
-                    )
-                )
-                if (ok) {
-                    llamatik = engine
+
+                val candidate = LlamatikEngine()
+                if (candidate.load(path, params)) {
+                    val previousLiteRt = litert
+                    llamatik = candidate
+                    litert = null
                     active = spec
+                    activePath = path
+                    activeLlamatikParams = params
+                    previousLiteRt?.close()
+                    true
                 } else {
-                    lastLoadError = "Llamatik не смог загрузить GGUF: ${engine.lastError ?: "нативная библиотека не загрузилась (ABI) или недостаточно RAM"}"
-                    engine.close()
+                    val reason = "Llamatik не смог загрузить GGUF: ${candidate.lastError ?: "нативная библиотека не загрузилась (ABI) или недостаточно RAM"}"
+                    candidate.close()
+                    if (replacingLlamatik) restorePrevious(reason) else {
+                        lastLoadError = reason
+                        false
+                    }
                 }
-                ok
             }
             EngineType.LITERT -> {
                 val engine = LiteRtEngine(systemPrompt)
                 val ok = engine.load(path, useGpu = useGpu)
                 if (ok) {
+                    val previousLlamatik = llamatik
+                    val previousLiteRt = litert
                     litert = engine
+                    llamatik = null
                     active = spec
+                    activePath = path
+                    activeLlamatikParams = null
+                    previousLlamatik?.close()
+                    previousLiteRt?.close()
                 } else {
                     lastLoadError = "LiteRT-LM не смог открыть модель: GPU и CPU backend недоступны или не хватает RAM"
                     engine.close()
@@ -112,6 +175,13 @@ class UnifiedEngine(
             }
         }
     }
+
+    private fun hasGgufHeader(file: File): Boolean = runCatching {
+        file.inputStream().buffered().use { input ->
+            input.read() == 'G'.code && input.read() == 'G'.code &&
+                input.read() == 'U'.code && input.read() == 'F'.code
+        }
+    }.getOrDefault(false)
 
     fun stream(userPrompt: String, contextBlock: String = ""): Flow<String> {
         val spec = active ?: return flow { error("Движок не инициализирован") }
@@ -127,7 +197,8 @@ class UnifiedEngine(
     /**
      * Стриминг по истории диалога.
      *  - LiteRT-LM ведёт контекст сам (Conversation), поэтому передаём только реплику;
-     *  - Llamatik stateless, поэтому предыдущие реплики уходят в contextBlock.
+     *  - Llamatik использует generateContinueStream + встроенный GGUF chat template,
+     *    чтобы переиспользовать общий KV-prefix между ходами.
      */
     fun streamChat(history: List<Pair<String, String>>): Flow<String> {
         val last = history.lastOrNull { it.first == "user" }?.second?.trim().orEmpty()
@@ -135,10 +206,7 @@ class UnifiedEngine(
         val litertEngine = litert
         if (litertEngine != null) return litertEngine.stream(last)
         val llamatikEngine = llamatik ?: return flow { error("Движок не инициализирован") }
-        val context = history.dropLast(1)
-            .filter { it.second.isNotBlank() }
-            .joinToString(separator = "\n") { (role, text) -> "$role: ${text.trim()}" }
-        return llamatikEngine.stream(system = systemPrompt, context = context, user = last)
+        return llamatikEngine.streamChat(history = history, system = systemPrompt)
     }
 
     fun embed(text: String): FloatArray? = llamatik?.embed(text)
@@ -153,5 +221,7 @@ class UnifiedEngine(
         llamatik?.close(); llamatik = null
         litert?.close(); litert = null
         active = null
+        activePath = null
+        activeLlamatikParams = null
     }
 }

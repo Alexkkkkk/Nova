@@ -28,6 +28,8 @@ import com.nova.app.data.ThemeRepository
 import com.nova.app.data.db.ConversationEntity
 import com.nova.app.data.db.MessageEntity
 import com.nova.app.data.db.MemoryEntity
+import com.nova.app.data.db.MemoryCandidateEntity
+import com.nova.app.ai.memory.NovaMemoryManager
 import com.nova.app.data.db.NovaDatabase
 import com.nova.app.network.GitHubClient
 import com.nova.app.ui.theme.ThemeMode
@@ -111,6 +113,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val database = NovaDatabase.get(app)
     private val dao = database.chatDao()
     private val messageStore = com.nova.app.data.db.ConversationMessageStore(database, dao)
+    private val memoryManager = NovaMemoryManager(database)
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val fallbackEngine: AiEngine = LocalAiEngine()
@@ -183,6 +186,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val githubState: StateFlow<GitHubUiState> = _githubState
 
     val memories: StateFlow<List<MemoryEntity>> = dao.observeMemory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memoryCandidates: StateFlow<List<MemoryCandidateEntity>> = memoryManager.candidates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
@@ -348,10 +354,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
                     val target = File(modelsDir, "user-imported.gguf")
                     val part = File(modelsDir, "user-imported.gguf.part")
-                    // The runtime lock guarantees no inference is using the mmap-ed file.
-                    closeLocalEngine()
-                    localEngineFailedPath = null
-                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "runtime quiesced before replacing model")
+                    // Stage and validate before touching either active runtime or target.
+                    // A broken/unsupported import must not evict the currently working model.
                     withContext(Dispatchers.IO) {
                         part.delete()
                         getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
@@ -360,6 +364,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         } ?: error("Не удалось открыть выбранный файл")
                         if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
+                    }
+                    // The replacement lock guarantees no inference is using the mapped file.
+                    // Retire runtimes only after validation, immediately before atomic swap.
+                    closeLocalEngine()
+                    localRuntime.close()
+                    localEngineFailedPath = null
+                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "validated GGUF; runtime quiesced before atomic replacement")
+                    withContext(Dispatchers.IO) {
                         ModelFileIntegrity.replaceAtomically(part, target)
                     }
                     settings.localModelPath = target.absolutePath
@@ -388,6 +400,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 localRuntime.withModelReplacement {
                     closeLocalEngine()
+                    localRuntime.close()
                     localEngineFailedPath = null
                     settings.localModelPath = ""
                     _localModelPath.value = ""
@@ -623,9 +636,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _error.value = null
         _busy.value = true
         val lower = content.lowercase()
-        listOf("запомни:", "remember:")
+        val explicitRememberPrefix = listOf("запомни:", "remember:")
             .firstOrNull { lower.startsWith(it) }
-            ?.let { prefix -> rememberFact(content.drop(prefix.length)) }
+        explicitRememberPrefix?.let { prefix -> rememberFact(content.drop(prefix.length)) }
         viewModelScope.launch {
             try {
                 var convId = _currentConversationId.value
@@ -654,6 +667,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 check(userMessageSaved) {
                     "Диалог был удалён до сохранения сообщения. Отправьте запрос ещё раз."
+                }
+                if (explicitRememberPrefix == null && memoryManager.suggestFromUserMessage(content)) {
+                    aiLayerCoordinator.synchronizeLocalState()
                 }
                 generateReply(cid)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -730,12 +746,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val fact = rawFact.trim().removePrefix(":").trim()
         if (fact.isBlank()) return
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.insertMemory(MemoryEntity(fact = fact.take(500), createdAt = now, updatedAt = now))
-            aiLayerCoordinator.recordTrainingExample()
-            aiLayerCoordinator.synchronizeLocalState()
-            _error.value = "Запомнил локально: ${fact.take(120)}"
+            val saved = memoryManager.remember(fact)
+            if (saved) {
+                aiLayerCoordinator.recordTrainingExample()
+                aiLayerCoordinator.synchronizeLocalState()
+                _error.value = "Запомнил локально: ${fact.take(120)}"
+            } else {
+                _error.value = "Этот факт уже сохранён или не прошёл проверку безопасности."
+            }
         }
+    }
+
+    fun approveMemoryCandidate(candidateId: Long) {
+        viewModelScope.launch {
+            val approved = memoryManager.approve(candidateId)
+            if (approved) {
+                aiLayerCoordinator.recordTrainingExample()
+                aiLayerCoordinator.synchronizeLocalState()
+                _error.value = "Воспоминание добавлено в локальную память."
+            }
+        }
+    }
+
+    fun rejectMemoryCandidate(candidateId: Long) {
+        viewModelScope.launch { memoryManager.reject(candidateId) }
     }
 
     fun deleteMemory(memoryId: Long) {
@@ -744,8 +778,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMemory() {
         viewModelScope.launch {
-            dao.clearMemory()
-            _error.value = "Локальная память очищена"
+            memoryManager.clear()
+            _error.value = "Локальная память и предложения очищены"
         }
     }
 
@@ -753,23 +787,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * Exports user-approved chat examples in the JSONL format consumed by the
      * existing training/finetune_qwen.py and Colab notebook.
      */
+    /**
+     * Exports only explicitly approved (thumbs-up) user/assistant pairs.
+     * Neutral and disliked answers are never silently promoted into training data.
+     */
     suspend fun exportTrainingJsonl(): String = withContext(Dispatchers.IO) {
         val messages = dao.getAllMessages()
         buildString {
             messages.groupBy { it.conversationId }.values.forEach { conversation ->
-                val turns = conversation
-                    .filter { it.role == "user" || it.role == "assistant" }
-                    .filter { it.role != "assistant" || it.feedback >= 0 }
-                    .filter { it.content.isNotBlank() }
-                    .map { message ->
-                        JSONObject()
-                            .put("role", message.role)
-                            .put("content", message.content)
+                var pendingUser: MessageEntity? = null
+                conversation.sortedBy { it.createdAt }.forEach { message ->
+                    when (message.role) {
+                        "user" -> pendingUser = message.takeIf { it.content.isNotBlank() }
+                        "assistant" -> {
+                            val user = pendingUser
+                            if (user != null && message.feedback == 1 && message.content.isNotBlank()) {
+                                val turns = JSONArray()
+                                    .put(JSONObject().put("role", "user").put("content", user.content))
+                                    .put(JSONObject().put("role", "assistant").put("content", message.content))
+                                append(JSONObject().put("messages", turns).toString())
+                                append('\n')
+                            }
+                            pendingUser = null
+                        }
                     }
-                if (turns.any { it.optString("role") == "user" } &&
-                    turns.any { it.optString("role") == "assistant" }) {
-                    append(JSONObject().put("messages", JSONArray(turns)).toString())
-                    append('\n')
                 }
             }
         }
@@ -944,11 +985,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
-        val facts = dao.getMemory().map { it.fact }.filter { it.isNotBlank() }
+        val query = history.lastOrNull { it.first == "user" }?.second.orEmpty()
+        val facts = memoryManager.relevantFacts(query)
         if (facts.isEmpty()) return history
         val context = buildString {
-            append("Проверенная локальная память пользователя. Используй её только как контекст, " +
-                "не выдумывай новые факты:\n")
+            append("Проверенная локальная память пользователя. Используй только релевантные факты " +
+                "как контекст; если факт не относится к вопросу, игнорируй его. Не выдумывай новые факты:\n")
             facts.forEach { append("- ").append(it).append('\n') }
         }
         return listOf("system" to context) + history
@@ -967,7 +1009,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         RuntimeDiagnostics.mark(getApplication(), "generate:jni", "starting JNI generation", path)
         if (localEngine == null || localEnginePath != path) {
             localEngine?.close()
-            localEngine = LlamaCppEngine(modelPath = path, fallback = fallbackEngine)
+            val thermal = ThermalScheduler(getApplication()).current()
+            localEngine = LlamaCppEngine(
+                modelPath = path,
+                threads = thermal.threads,
+                prefillThreads = thermal.prefillThreads,
+                contextTokens = thermal.contextTokens,
+                batchSize = thermal.batchSize,
+                maxTokens = thermal.maxTokens,
+                fallback = fallbackEngine
+            )
             localEnginePath = path
         }
         val engine = localEngine ?: return fallbackEngine.generate(history)

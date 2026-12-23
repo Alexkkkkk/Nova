@@ -17,12 +17,13 @@ data class InferenceProfile(
     val flashAttention: Boolean = true,
     val cacheTypeK: String = KV_CACHE_Q8_0,
     val cacheTypeV: String = KV_CACHE_Q8_0,
-    val useMmap: Boolean = true
+    val useMmap: Boolean = true,
+    val prefillThreads: Int = threads
 ) {
     init { SafetyGuard.requireSafe(this) }
 
     fun toJson(): String = JSONObject().apply {
-        put("threads", threads); put("batch", batch); put("microBatch", microBatch)
+        put("threads", threads); put("prefillThreads", prefillThreads); put("batch", batch); put("microBatch", microBatch)
         put("context", context); put("gpuLayers", gpuLayers)
         put("flashAttention", flashAttention); put("cacheTypeK", cacheTypeK)
         put("cacheTypeV", cacheTypeV); put("useMmap", useMmap)
@@ -33,6 +34,7 @@ data class InferenceProfile(
             val json = JSONObject(value)
             return InferenceProfile(
                 threads = json.optInt("threads", 2),
+                prefillThreads = json.optInt("prefillThreads", json.optInt("threads", 2)),
                 batch = json.optInt("batch", 128),
                 microBatch = json.optInt("microBatch", 128),
                 context = json.optInt("context", 1024),
@@ -61,6 +63,7 @@ data class InferenceProfile(
 object SafetyGuard {
     fun requireValid(p: InferenceProfile) {
         require(p.threads in 1..32) { "threads must be in 1..32" }
+        require(p.prefillThreads in 1..32) { "prefillThreads must be in 1..32" }
         require(p.context in 128..131072) { "context must be in 128..131072" }
         require(p.batch in 1..p.context) { "batch must be <= context" }
         require(p.microBatch in 1..p.batch) { "microBatch must be <= batch" }
@@ -72,7 +75,8 @@ object SafetyGuard {
         require(p.context in 256..2048) { "context out of range" }
         require(p.batch in 32..512) { "batch out of range" }
         require(p.microBatch in 32..512) { "microBatch out of range" }
-        require(p.threads in 2..6) { "threads out of range" }
+        require(p.threads in 1..8) { "threads out of range" }
+        require(p.prefillThreads in 1..8) { "prefillThreads out of range" }
         require(p.cacheTypeK in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeK" }
         require(p.cacheTypeV in SUPPORTED_CACHE_TYPES) { "unsupported cacheTypeV" }
         if (p.cacheTypeV != "f16") {
@@ -85,6 +89,10 @@ object SafetyGuard {
     private val SUPPORTED_CACHE_TYPES = setOf("f16", "q8_0", "q4_0")
 }
 
+/**
+ * Legacy callback-level benchmark result. firstChunkMs is not native token TTFT,
+ * outputTokens is TokenEstimator output, and pssKb is an end-of-run sample (not peak PSS).
+ */
 data class BenchmarkResult(
     val profile: InferenceProfile,
     val firstChunkMs: Long,
@@ -93,8 +101,25 @@ data class BenchmarkResult(
     val lowMemory: Boolean = false,
     val fallbackReason: String? = null,
     val pssKb: Long = 0,
-    val pssBeforeKb: Long = 0
+    val pssBeforeKb: Long = 0,
+    val peakPssKb: Long = 0,
+    val thermalStatusStart: Int = 0,
+    val thermalStatusEnd: Int = 0,
+    val thermalHeadroomStart: Float? = null,
+    val thermalHeadroomEnd: Float? = null,
+    val qualityScore: Double? = null
 ) {
+    init {
+        require(qualityScore == null || qualityScore in 0.0..1.0) {
+            "qualityScore must be null or within [0, 1]"
+        }
+    }
+
+    /** Time to first callback chunk; a proxy until native token timestamps are wired. */
+    val ttftMs: Long get() = firstChunkMs
+    val ttftIsCallbackProxy: Boolean get() = true
+    val outputTokensAreEstimated: Boolean get() = true
+
     val tokensPerSecond: Double
         get() = if (elapsedMs <= 0) 0.0 else outputTokens * 1000.0 / elapsedMs
 
@@ -102,8 +127,74 @@ data class BenchmarkResult(
         get() = if (pssKb > 0 && pssBeforeKb > 0) pssKb - pssBeforeKb else 0
 }
 
-/** Deterministic policy: reject unsafe runs, then prefer latency without a large regression. */
+/**
+ * Comparable multi-objective measurements. Callers must populate these from the actual
+ * backend; estimated token counts and sampled PSS must not be presented as exact/continuous.
+ */
+data class PerformanceScore(
+    val ttftMs: Long,
+    val prefillTokensPerSecond: Double,
+    val decodeTokensPerSecond: Double,
+    val peakPssKb: Long,
+    val qualityScore: Double,
+    val thermalStatus: Int,
+    val ttftIsCallbackProxy: Boolean = false
+) {
+    init {
+        require(ttftMs >= 0)
+        require(prefillTokensPerSecond >= 0.0 && prefillTokensPerSecond.isFinite())
+        require(decodeTokensPerSecond >= 0.0 && decodeTokensPerSecond.isFinite())
+        require(peakPssKb >= 0)
+        require(qualityScore in 0.0..1.0)
+    }
+
+    /** Harmonic mean avoids hiding a severe prefill or decode regression. */
+    val balancedTokensPerSecond: Double
+        get() {
+            val total = prefillTokensPerSecond + decodeTokensPerSecond
+            return if (total <= 0.0) 0.0
+            else 2.0 * prefillTokensPerSecond * decodeTokensPerSecond / total
+        }
+}
+
 object OptimizationAdvisor {
+    /**
+     * Select only candidates that preserve quality, stay inside memory/thermal limits,
+     * and meet the TTFT ceiling. Short prompts optimize TTFT; longer prompts optimize
+     * decode throughput after prefill feasibility has been established.
+     */
+    fun choosePerformance(
+        baseline: PerformanceScore,
+        candidates: List<PerformanceScore>,
+        memoryBudgetKb: Long,
+        ttftLimitMs: Long,
+        shortQuery: Boolean
+    ): PerformanceScore? {
+        require(memoryBudgetKb > 0)
+        require(ttftLimitMs >= 0)
+        val acceptable = candidates.filter {
+            it.qualityScore >= baseline.qualityScore &&
+                it.peakPssKb in 1..memoryBudgetKb &&
+                it.thermalStatus < 4 &&
+                it.ttftMs <= ttftLimitMs &&
+                if (shortQuery) {
+                    it.ttftMs < baseline.ttftMs ||
+                        it.decodeTokensPerSecond > baseline.decodeTokensPerSecond
+                } else {
+                    it.balancedTokensPerSecond > baseline.balancedTokensPerSecond ||
+                        it.ttftMs < baseline.ttftMs
+                }
+        }
+        return if (shortQuery) {
+            acceptable.minWithOrNull(compareBy<PerformanceScore> { it.ttftMs }
+                .thenByDescending { it.decodeTokensPerSecond })
+        } else {
+            acceptable.maxWithOrNull(compareBy<PerformanceScore> { it.balancedTokensPerSecond }
+                .thenBy { it.decodeTokensPerSecond }
+                .thenByDescending { it.ttftMs })
+        }
+    }
+
     fun candidatesForMemory(current: InferenceProfile): List<InferenceProfile> = listOf(
         current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true),
         current.copy(cacheTypeK = "q8_0", cacheTypeV = "q8_0", flashAttention = true, context = 1024),
@@ -112,8 +203,12 @@ object OptimizationAdvisor {
     ).distinct()
 
     fun choose(base: BenchmarkResult, candidates: List<BenchmarkResult>): BenchmarkResult? {
+        // Never auto-apply a speed/memory profile without a measured quality baseline.
+        val baselineQuality = base.qualityScore ?: return null
         val acceptable = candidates.filter { result ->
-            !result.lowMemory && result.fallbackReason == null &&
+            val candidateQuality = result.qualityScore
+            candidateQuality != null && candidateQuality >= baselineQuality &&
+                !result.lowMemory && result.fallbackReason == null &&
                 result.elapsedMs <= base.elapsedMs * 1.10
         }
         val best = acceptable.minWithOrNull(
@@ -124,11 +219,19 @@ object OptimizationAdvisor {
         }
     }
 
-    fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? =
-        results.filter { it.pssKb in 1..baseline.pssKb }
+    fun chooseForMemory(baseline: BenchmarkResult, results: List<BenchmarkResult>): BenchmarkResult? {
+        val baselineQuality = baseline.qualityScore ?: return null
+        return results.filter { result ->
+            result.qualityScore != null && result.qualityScore >= baselineQuality
+        }.filter { result ->
+            val measuredPss = result.peakPssKb.takeIf { it > 0 } ?: result.pssKb
+            val baselinePss = baseline.peakPssKb.takeIf { it > 0 } ?: baseline.pssKb
+            measuredPss in 1..baselinePss
+        }
             .filter { it.firstChunkMs <= baseline.firstChunkMs * 1.5 }
             .filter { !it.lowMemory && it.fallbackReason == null }
-            .minByOrNull { it.pssKb }
+            .minByOrNull { it.peakPssKb.takeIf { peak -> peak > 0 } ?: it.pssKb }
+    }
 }
 
 class ProfileStore(context: Context) {
@@ -173,13 +276,21 @@ class OptimizationAuditLogger(private val filesDir: File) {
     private fun resultJson(result: BenchmarkResult) = JSONObject().apply {
         put("profile", profileJson(result.profile)); put("firstChunkMs", result.firstChunkMs)
         put("elapsedMs", result.elapsedMs); put("outputTokens", result.outputTokens)
+        put("ttftMetric", "first_callback_chunk_proxy")
+        put("outputTokenCountSource", "TokenEstimator.estimated")
         put("lowMemory", result.lowMemory); put("pssKb", result.pssKb)
         put("pssBeforeKb", result.pssBeforeKb); put("pssDeltaKb", result.pssDeltaKb)
+        put("peakPssKb", result.peakPssKb)
+        put("pssMetric", if (result.peakPssKb > 0) "sampled_peak_250ms" else "end_of_run_sample_not_peak")
+        put("thermalStatusStart", result.thermalStatusStart); put("thermalStatusEnd", result.thermalStatusEnd)
+        result.thermalHeadroomStart?.let { put("thermalHeadroomStart", it) }
+        result.thermalHeadroomEnd?.let { put("thermalHeadroomEnd", it) }
+        result.qualityScore?.let { put("qualityScore", it) }
         result.fallbackReason?.let { put("fallbackReason", it) }
     }
 
     private fun profileJson(p: InferenceProfile) = JSONObject().apply {
-        put("threads", p.threads); put("batch", p.batch); put("microBatch", p.microBatch)
+        put("threads", p.threads); put("prefillThreads", p.prefillThreads); put("batch", p.batch); put("microBatch", p.microBatch)
         put("context", p.context); put("gpuLayers", p.gpuLayers); put("flashAttention", p.flashAttention)
         put("cacheTypeK", p.cacheTypeK); put("cacheTypeV", p.cacheTypeV); put("useMmap", p.useMmap)
     }

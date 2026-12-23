@@ -43,7 +43,8 @@ class LlamaCppEngine(
     private val topK: Int = 40,
     private val topP: Float = 0.95f,
     private val fallback: AiEngine = LocalAiEngine(),
-    private val libraryLoader: () -> Unit = { System.loadLibrary(LIBRARY_NAME) }
+    private val libraryLoader: () -> Unit = { System.loadLibrary(LIBRARY_NAME) },
+    private val prefillThreads: Int = threads
 ) : AiEngine, Closeable {
 
     private val lock = Any()
@@ -223,7 +224,7 @@ class LlamaCppEngine(
         if (libraryLoadError != null || handle == 0L) return false
         runCatching {
             nativeApplyProfile(
-                handle, profile.threads, profile.batch, profile.microBatch,
+                handle, profile.threads, profile.prefillThreads, profile.batch, profile.microBatch,
                 profile.context, profile.gpuLayers, profile.flashAttention
             ) == 0
         }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
@@ -272,7 +273,7 @@ class LlamaCppEngine(
 
     private fun ensureHandle(file: File): Long {
         if (handle != 0L) return handle
-        val created = nativeInit(file.absolutePath, threads, contextTokens, batchSize)
+        val created = nativeInit(file.absolutePath, threads, prefillThreads, contextTokens, batchSize)
         if (created == 0L) throw IllegalStateException("nativeInit вернул 0")
         handle = created
         return created
@@ -281,7 +282,7 @@ class LlamaCppEngine(
     // --- Нативные методы. Имена символов в C++ должны совпадать с этими именами:
     // Java_com_nova_app_ai_LlamaCppEngine_nativeInit, ..._nativeGenerate, ..._nativeFree,
     // ..._nativeBuildInfoNative. Переименование класса/пакета/метода ломает линковку.
-    private external fun nativeInit(modelPath: String, threads: Int, contextTokens: Int, batchSize: Int): Long
+    private external fun nativeInit(modelPath: String, threads: Int, prefillThreads: Int, contextTokens: Int, batchSize: Int): Long
 
     private external fun nativeGenerate(
         handle: Long,
@@ -300,7 +301,7 @@ class LlamaCppEngine(
     private external fun nativeBuildInfoNative(): String
 
     private external fun nativeApplyProfile(
-        handle: Long, threads: Int, batch: Int, microBatch: Int,
+        handle: Long, threads: Int, prefillThreads: Int, batch: Int, microBatch: Int,
         context: Int, gpuLayers: Int, flashAttention: Boolean
     ): Int
 
