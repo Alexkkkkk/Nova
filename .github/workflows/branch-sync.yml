@@ -74,8 +74,15 @@ jobs:
               }
 
               try {
+                const comparison = (await github.rest.repos.compareCommits({
+                  owner, repo, base: 'main', head: pr.head.ref,
+                })).data;
+                if (comparison.behind_by === 0) {
+                  current.push(`#${number}: already current (ahead by ${comparison.ahead_by})`);
+                  continue;
+                }
                 if (dryRun) {
-                  current.push(`#${number}: dry-run; would check synchronization`);
+                  current.push(`#${number}: dry-run; ${comparison.behind_by} behind and ${comparison.ahead_by} ahead; no changes made`);
                   continue;
                 }
 
