@@ -9,8 +9,13 @@
     "user",
     "assistant"
   ],
-  "dialogues": 316,
+  "dialogues": 326,
   "sources": [
+    {
+      "source": "docs/inference-p0-acceptance.md",
+      "sha256": "2da3dcbe706684a6f00993e17ac6ecd27e47cd2744c3cfeb70caa5d53e08e1f6",
+      "chars": 3737
+    },
     {
       "source": "README.md",
       "sha256": "3330fb7f1ee4285e9aa3678bfd9df9f8e7a9594f3888a2d84a0b5a103a4b0350",
