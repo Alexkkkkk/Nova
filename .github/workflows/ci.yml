@@ -153,8 +153,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  codeql:
-    name: CodeQL security analysis
+  codeql-python:
+    name: CodeQL Python security analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: python
+          build-mode: none
+
+      - name: Analyze Python
+        uses: github/codeql-action/analyze@v4
+
+  codeql-android:
+    name: CodeQL Android Kotlin security analysis
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -180,7 +201,7 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: python, java-kotlin
+          languages: java-kotlin
           build-mode: manual
 
       # Compile Kotlin/Java for CodeQL extraction without invoking the Android
@@ -188,8 +209,26 @@ jobs:
       - name: Build Android Kotlin sources for CodeQL
         run: ./gradlew --no-daemon --parallel --build-cache -Pnova.enableNative=false :app:compileDebugKotlin
 
-      - name: Analyze
+      - name: Analyze Android Kotlin
         uses: github/codeql-action/analyze@v4
+
+  # Keep one stable required check for branch protection and Dependabot.
+  codeql:
+    name: CodeQL security analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [codeql-python, codeql-android]
+    if: \${{ always() }}
+    steps:
+      - name: Require both CodeQL scans to pass
+        env:
+          PYTHON_RESULT: \${{ needs.codeql-python.result }}
+          ANDROID_RESULT: \${{ needs.codeql-android.result }}
+        run: |
+          if [[ "$PYTHON_RESULT" != "success" || "$ANDROID_RESULT" != "success" ]]; then
+            echo "::error::Python and Android Kotlin CodeQL scans must both pass."
+            exit 1
+          fi
 
   dependency-audit:
     name: Dependency vulnerability audit
