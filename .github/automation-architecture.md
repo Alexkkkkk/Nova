@@ -18,12 +18,12 @@ Keep the `build` job name stable because branch protection may use it as a requi
 
 ## Release contract
 
-`.github/workflows/release.yml` validates the version and verifies that the target commit is reachable from `main`. Before publishing, it waits for a successful `CI` push run for the exact same commit SHA. Only then does it build and publish a signed APK and checksum. Release signing and publication stay separate from ordinary CI.
+`.github/workflows/release.yml` starts automatic main-branch publishing from the `workflow_run` event only after the `CI` push run for that exact SHA succeeds. This avoids occupying a runner while CI is still running. Manually pushed `v*` tags retain the exact-SHA CI verification path. The workflow verifies that the target commit is reachable from `main`, then builds and publishes a signed APK and checksum. Release signing and publication stay separate from ordinary CI.
 
 ## Pull request automation
 
 - `branch-sync.yml` updates eligible same-repository PR branches against `main`; fork and Dependabot branches are not modified.
-- `pr-readiness.yml` reports drift, merge conflicts, and check status. It is advisory and never merges.
+- `pr-readiness.yml` reports drift, merge conflicts, and check status after CI completion, as well as on PR activity and its schedule. It is advisory and never merges.
 - `labeler.yml` labels PRs from changed paths; `auto-assign.yml` optionally assigns the author.
 - `dependabot-automerge.yml` waits for all five named CI checks on the exact PR head SHA. It stops if the head changes, a check fails, a manual-only label is present, or protected build/security/native/automation files are touched. GitHub repository rules still apply.
 - `branch-hygiene.yml` only prunes branches that are proven merged and not protected or associated with an open PR.
