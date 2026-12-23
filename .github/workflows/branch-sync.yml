@@ -82,7 +82,7 @@ jobs:
                 // GitHub performs a normal base-branch update. The expected SHA
                 // prevents overwriting commits pushed after this workflow started.
                 await github.request(
-                  'POST /repos/{owner}/{repo}/pulls/{pull_number}/update-branch',
+                  'PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch',
                   {
                     owner, repo, pull_number: number,
                     expected_head_sha: pr.head.sha,
@@ -99,6 +99,8 @@ jobs:
                   conflicts.push(`#${number}: merge conflict; left unchanged for manual resolution`);
                 } else if (status === 422) {
                   conflicts.push(`#${number}: GitHub could not update this branch (HTTP 422): ${message.slice(0, 220) || 'merge conflict or branch policy restriction'}`);
+                } else if (status === 403 || status === 404) {
+                  skipped.push(`#${number}: GitHub refused branch update (HTTP ${status}); left unchanged: ${message.slice(0, 180)}`);
                 } else {
                   throw error;
                 }
