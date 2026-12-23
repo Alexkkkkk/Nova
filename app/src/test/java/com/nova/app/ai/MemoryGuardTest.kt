@@ -10,7 +10,7 @@ class MemoryGuardTest {
     fun reservesMemoryForAndroidAndNativeAllocator() {
         val available = 2_000_000_000L
         assertEquals(1_700_000_000L, MemoryGuard.safeAvailableBytes(available))
-        assertEquals(1_600_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
+        assertEquals(1_700_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
     }
 
     @Test
@@ -28,11 +28,11 @@ class MemoryGuardTest {
     }
 
     @Test
-    fun reserveUsesTheStricterOfPercentageAndSystemThreshold() {
+    fun androidSystemThresholdIsNotSubtractedAsAnAdditionalReserve() {
         val available = 1_000_000_000L
 
         assertEquals(850_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 100_000_000L))
-        assertEquals(600_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
+        assertEquals(850_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = 400_000_000L))
         assertEquals(850_000_000L, MemoryGuard.safeAvailableBytes(available, thresholdBytes = -1L))
     }
 
@@ -58,6 +58,15 @@ class MemoryGuardTest {
 
         assertEquals(MemoryGuard.budget(spec, 4096), MemoryGuard.budget(spec, 8192))
         assertEquals(MemoryGuard.budget(spec, 1), MemoryGuard.budget(spec, 0))
+    }
+
+    @Test
+    fun qwenHalfBMinimumContextBudgetFitsWithinTwoGbSafeMemory() {
+        val spec = ModelCatalog.byId("qwen25-05b-q4km")!!
+        val safeAvailable = MemoryGuard.safeAvailableBytes(2_370_000_000L)
+        val budget = MemoryGuard.budget(spec, 128)
+
+        assertTrue("safe=${safeAvailable}, required=${budget.requiredBytes}", safeAvailable >= budget.requiredBytes)
     }
 
     @Test
