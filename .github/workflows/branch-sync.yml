@@ -86,6 +86,7 @@ jobs:
               } catch (error) {
                 const status = error.status;
                 const message = String(error.response?.data?.message || error.message || '');
+                core.info(`PR #${number} branch update response: HTTP ${status || 'unknown'} — ${message}`);
                 if (status === 422 && /not behind|up to date|already up to date/i.test(message)) {
                   current.push(`#${number}: already up to date`);
                 } else if (status === 409 || /conflict/i.test(message)) {
