@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feature/**', 'followup/**']
+    branches: ['**']
   pull_request:
-    branches: [main, 'feature/**', 'followup/**']
+    branches: [main]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
