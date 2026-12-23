@@ -15,9 +15,8 @@ data class WebSearchResult(
 )
 
 /**
- * Explicit, privacy-conscious web search. Only requests that use /search or
- * clearly ask Nova to search the internet are sent to DuckDuckGo.
- * No account, API key, or user credentials are sent.
+ * Automatic web search for each ordinary chat message.
+ * No account, API key, chat history, or user credentials are sent.
  */
 class WebSearchClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -133,7 +132,7 @@ class WebSearchClient(
     }
 }
 
-/** Only explicit user intent can send a query outside the device. */
+/** Builds a search query for every ordinary chat message; /search remains an optional prefix. */
 object WebSearchIntent {
     private val explicitPhrases = listOf(
         "найди в интернете", "поищи в интернете", "поиск в интернете",
@@ -143,15 +142,17 @@ object WebSearchIntent {
 
     fun queryFor(message: String): String? {
         val clean = message.trim()
+        if (clean.isBlank() || clean.equals("/search", ignoreCase = true)) return null
         if (clean.startsWith("/search ", ignoreCase = true)) {
-            return clean.substringAfter(' ').trim().takeIf { it.isNotBlank() }
+            return clean.substringAfter(' ').trim().take(240).takeIf { it.isNotBlank() }
         }
-        if (clean.equals("/search", ignoreCase = true)) return null
         val lower = clean.lowercase()
-        val phrase = explicitPhrases.firstOrNull { lower.contains(it) } ?: return null
-        val index = lower.indexOf(phrase)
-        val remainder = clean.removeRange(index, index + phrase.length)
-            .trim().trimStart(':', '-', ' ', ',', '—')
-        return remainder.ifBlank { clean }
+        val phrase = explicitPhrases.firstOrNull { lower.contains(it) }
+        val query = if (phrase == null) clean else {
+            val index = lower.indexOf(phrase)
+            clean.removeRange(index, index + phrase.length)
+                .trim().trimStart(':', '-', ' ', ',', '—').ifBlank { clean }
+        }
+        return query.take(240).takeIf { it.isNotBlank() }
     }
 }
