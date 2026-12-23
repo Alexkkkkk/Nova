@@ -72,7 +72,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
     /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
      *  используется, если библиотека Llamatik не поднялась. */
-    private var fallbackEngine: LlamaCppEngine? = null
+    private var jniEngine: LlamaCppEngine? = null
 
     /** Готов ли хоть один нативный рантайм. */
     fun isReady(): Boolean = engine.isReady || fallbackEngine != null
@@ -228,13 +228,13 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}/${effectiveInference.prefillThreads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
-                RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
+                RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFailureReason ?: "nativeInit failed", file.absolutePath, safeContext)
                 native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
             if (!ok) {
                 // A .litertlm file must never be sent to the GGUF-only JNI loader.
-                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF fallback неприменим")
+                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF JNI adapter неприменим")
             }
 
             fallbackEngine?.close()
@@ -339,8 +339,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     val reason = fallback.lastFallbackReason ?: error.message ?: error.javaClass.simpleName
                     RuntimeDiagnostics.mark(context, "generate:jni-failed", reason, current?.fileName ?: "")
                     // Do not report the failed JNI instance as ready or retry it on
-                    // every subsequent message. ChatViewModel will show an explicit
-                    // fallback notice and use its deterministic engine for this turn.
+                    // every subsequent message. ChatViewModel will surface the native inference error to the user.
                     if (fallbackEngine === fallback) {
                         fallbackEngine = null
                         fallback.close()
