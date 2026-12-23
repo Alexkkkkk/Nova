@@ -32,6 +32,6 @@ jobs:
           stale-pr-label: "stale"
           exempt-issue-labels: "good first issue,help wanted,pinned,security,release"
           exempt-pr-labels: "release,security"
-          exempt-assignees: "true"
-          exempt-milestones: "true"
+          exempt-all-assignees: true
+          exempt-all-milestones: true
           delete-branch: false
