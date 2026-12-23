@@ -112,10 +112,9 @@ gradle.projectsEvaluated {
 }
 GROOVY
 
-# Keep the app build and custom artifact-view resolution in separate Gradle
-# invocations. With org.gradle.parallel=true, resolving :ai-local's runtime
-# configuration from a custom task while :app tasks are resolving project
-# dependencies can race Gradle's configuration locks.
+# Keep app build and provenance collection separate. The provenance task
+# declares its artifact collection as an input so Gradle resolves dependencies
+# during task input snapshotting, not from inside the task action.
 ./gradlew --no-daemon \
   :app:dependencies --configuration debugRuntimeClasspath \
   :app:assembleDebug \
