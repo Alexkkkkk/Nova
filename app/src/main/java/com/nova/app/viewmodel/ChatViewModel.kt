@@ -337,7 +337,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun localModelDescription(): String {
         val path = settings.localModelPath
         return if (path.isBlank()) {
-            "Встроенный автономный слой активен. Можно импортировать GGUF-модель для полноценного локального inference."
+            "Локальная модель не выбрана. Импортируйте совместимую GGUF- или LiteRT-модель для генерации."
         } else if (!File(path).isFile) {
             "Локальная модель не найдена: $path"
         } else {
