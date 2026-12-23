@@ -79,13 +79,18 @@ class WebSearchClient(
     }
 
     private fun unwrapUrl(raw: String): String = runCatching {
-        val uri = URI(raw)
+        val normalized = when {
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("/") -> "https://duckduckgo.com$raw"
+            else -> raw
+        }
+        val uri = URI(normalized)
         if (uri.host?.endsWith("duckduckgo.com") == true) {
             val target = uri.rawQuery.orEmpty().split('&')
                 .firstOrNull { it.startsWith("uddg=") }
                 ?.substringAfter("uddg=")
             target?.let { URLDecoder.decode(it, StandardCharsets.UTF_8.name()) }.orEmpty()
-        } else raw
+        } else normalized
     }.getOrDefault(raw)
 
     private fun cleanHtml(value: String): String =
