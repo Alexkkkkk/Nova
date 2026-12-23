@@ -3,6 +3,8 @@ name: Branch Hygiene
 on:
   schedule:
     - cron: "11 5 * * 1"
+  pull_request:
+    types: [closed]
   workflow_dispatch:
 
 permissions:

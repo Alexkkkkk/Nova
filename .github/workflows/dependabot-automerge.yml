@@ -17,13 +17,15 @@ jobs:
   automerge:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Only Dependabot PRs are eligible. Human-authored PRs always require review.
-    if: ${{ github.event.pull_request.draft == false && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    # Only same-repository PRs targeting main are eligible. Fork PRs and drafts
+    # never receive write-capable automation.
+    if: ${{ github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - name: Wait for all required checks on this exact Dependabot commit
+      - name: Wait for all required checks on this exact commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -38,44 +40,49 @@ jobs:
 
             checks=$(gh api "repos/$REPOSITORY/commits/$PR_HEAD_SHA/check-runs?per_page=100")
             if jq -e '
-              [.check_runs[]
-               | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze Python")]
+              ["Python tests", "Android unit tests, lint and debug APK", "build",
+               "Audit Python dependencies", "Analyze Python", "CodeQL"] as $names
+              | [.check_runs[] | select(.name as $n | $names | index($n))]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
-              | ($required | length == 5)
+              | ($required | length == 6)
                 and all($required[]; .status == "completed" and .conclusion == "success")
             ' <<<"$checks" >/dev/null; then
               break
             fi
 
             if jq -e '
-              [.check_runs[]
-               | select(.app.slug == "github-actions")
-               | select(.name == "Python tests" or .name == "Android unit tests, lint and debug APK" or .name == "build" or .name == "Audit Python dependencies" or .name == "Analyze Python")
-              ]
+              ["Python tests", "Android unit tests, lint and debug APK", "build",
+               "Audit Python dependencies", "Analyze Python", "CodeQL"] as $names
+              | [.check_runs[] | select(.name as $n | $names | index($n))]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last)
               | any(.[]; .status == "completed" and .conclusion != "success")
             ' <<<"$checks" >/dev/null; then
-              echo "CI failed for this PR commit; leaving the PR open."
+              echo "A required check failed for this exact commit; leaving the PR open."
               exit 1
             fi
             sleep 15
           done
 
           if [ "$SECONDS" -ge "$deadline" ]; then
-            echo "Timed out waiting for both CI jobs."
+            echo "Timed out waiting for all six required checks."
             exit 1
           fi
 
-          # Чувствительные файлы не сливаются автоматически — только вручную.
-          sensitive=$(gh pr view "$PR_URL" --json files --jq \
-            '[.files[].path | select(startswith(".github/") or . == "SECURITY.md" or startswith("gradle/wrapper/"))] | length')
-          if [ "$sensitive" != "0" ]; then
-            echo "PR touches sensitive paths (.github/, SECURITY.md, gradle/wrapper/); manual review required."
+          labels=$(gh pr view "$PR_URL" --json labels --jq '.labels[].name')
+          if grep -Eq '^(no-automerge|release|security)$' <<<"$labels"; then
+            echo "PR has a label requiring manual merge; leaving it open."
+            exit 0
+          fi
+
+          # Sensitive build, security, release, native, and automation changes
+          # always require a human decision, even when CI is green.
+          files=$(gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename')
+          if grep -Eq '(^\.github/|^SECURITY\.md$|^gradle/|^gradle\.properties$|(^|/)(build|settings)\.gradle(\.kts)?$|^app/src/main/cpp/|^app/src/main/jniLibs/|^app/proguard-rules\.pro$|^scripts/|^app/src/main/assets/)' <<<"$files"; then
+            echo "PR touches protected automation/build/security/native paths; manual merge required."
             exit 0
           fi
 
@@ -90,20 +97,18 @@ jobs:
             -f query='mutation($prId: ID!, $headSha: GitObjectID!) { mergePullRequest(input: {pullRequestId: $prId, mergeMethod: SQUASH, expectedHeadOid: $headSha}) { pullRequest { merged } } }' \
             -F prId="$pr_id" \
             -F headSha="$PR_HEAD_SHA" 2>&1) || {
-              # A concurrent base update or a repository rule can legitimately win
-              # this race. The PR remains open for the next synchronize event; do
-              # not report a red check for a non-code merge decision.
               if grep -Eq 'Base branch was modified|Required status check|Repository rule violations|Pull Request is not mergeable' <<<"$response"; then
-                echo "Auto-merge deferred by GitHub merge policy; leaving PR open."
+                echo "GitHub merge policy deferred the merge; leaving the PR open."
                 echo "$response"
                 exit 0
               fi
               echo "$response"
               exit 1
             }
+
           if ! jq -e '.data.mergePullRequest.pullRequest.merged == true' <<<"$response" >/dev/null; then
             echo "GitHub did not merge the PR; leaving it open."
             echo "$response"
             exit 0
           fi
-          echo "merged"
+          echo "Merged after all required checks passed for $PR_HEAD_SHA."
