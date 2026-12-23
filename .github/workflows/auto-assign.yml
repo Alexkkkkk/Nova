@@ -11,11 +11,15 @@ on:
 
 permissions:
   issues: write
-  pull-requests: write
+
+concurrency:
+  group: auto-assign-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   assign:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Assign PR to its author
         uses: actions/github-script@v9
