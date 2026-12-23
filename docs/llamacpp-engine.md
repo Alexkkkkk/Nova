@@ -4,7 +4,7 @@ This document describes the current Nova checkout, not the historical JNI-only i
 
 ## Runtime paths
 
-`LocalModelRuntime` asks `:ai-local` / `UnifiedEngine` to load the selected model first. GGUF models use Llamatik; LiteRT models use LiteRT-LM. If Llamatik cannot load a GGUF, Nova tries its own `LlamaCppEngine` JNI adapter. If both native paths fail, the chat layer falls back to the deterministic `LocalAiEngine` (which is a rules-based fallback, not a language model).
+`LocalModelRuntime` asks `:ai-local` / `UnifiedEngine` to load the selected model first. GGUF models use Llamatik; LiteRT models use LiteRT-LM. If Llamatik cannot load a GGUF, Nova tries its own `LlamaCppEngine` JNI adapter. If both native paths fail, chat reports the native inference error and does not generate or save a synthetic/template response.
 
 Llamatik is a separate Maven dependency, `com.llamatik:core:2.6.0`; Nova's git submodule pin does **not** identify the llama.cpp revision packaged inside that artifact. Nova does not include a Llamatik tracker-disable setting in this repository; claims about transitive SDK telemetry must be assessed against the actual resolved artifact and its runtime behavior.
 
@@ -23,7 +23,7 @@ git submodule update --init --recursive
 git -C app/src/main/cpp/llama.cpp rev-parse HEAD
 ```
 
-This identifies Nova's JNI fallback only. It should not be used to claim a specific version for Llamatik's separately packaged native library. NVD records were checked on 2026-12-21:
+This identifies Nova's JNI adapter only. It should not be used to claim a specific version for Llamatik's separately packaged native library. NVD records were checked on 2026-12-21:
 
 | CVE | Upstream affected builds | Relevance to Nova's checked-in build |
 | --- | --- | --- |
