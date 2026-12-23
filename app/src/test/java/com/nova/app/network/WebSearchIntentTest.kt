@@ -7,17 +7,40 @@ import org.junit.Test
 class WebSearchIntentTest {
     @Test
     fun slashSearchExtractsQuery() {
-        assertEquals("latest Android security bulletin", WebSearchIntent.queryFor("/search latest Android security bulletin"))
+        assertEquals(
+            "latest Android security bulletin",
+            WebSearchIntent.queryFor("/search latest Android security bulletin")
+        )
     }
 
     @Test
-    fun naturalLanguageSearchExtractsQuery() {
-        assertEquals("новости Kotlin", WebSearchIntent.queryFor("Найди в интернете: новости Kotlin"))
+    fun naturalLanguageSearchRequiresAndExtractsExplicitIntent() {
+        assertEquals(
+            "новости Kotlin",
+            WebSearchIntent.queryFor("Найди в интернете: новости Kotlin")
+        )
+        assertEquals(
+            "последние новости Android",
+            WebSearchIntent.queryFor("Поищи в интернете — последние новости Android")
+        )
     }
 
     @Test
-    fun ordinaryChatAlwaysTriggersSearch() {
-        assertEquals("Объясни, как работает Kotlin coroutines", WebSearchIntent.queryFor("Объясни, как работает Kotlin coroutines"))
+    fun ordinaryChatDoesNotTriggerNetworkSearch() {
+        assertNull(WebSearchIntent.queryFor("Объясни, как работает Kotlin coroutines"))
+        assertNull(WebSearchIntent.queryFor("Что такое поиск в интернете?"))
+    }
+
+    @Test
+    fun negatedSearchRequestDoesNotTriggerNetworkSearch() {
+        assertNull(WebSearchIntent.queryFor("Не ищи в интернете, просто объясни Kotlin coroutines"))
+        assertNull(WebSearchIntent.queryFor("Don't search the web; answer from general knowledge"))
+    }
+
+    @Test
+    fun incompleteExplicitSearchDoesNotTriggerNetworkSearch() {
+        assertNull(WebSearchIntent.queryFor("Найди в интернете"))
+        assertNull(WebSearchIntent.queryFor("/search"))
     }
 
     @Test
@@ -26,12 +49,8 @@ class WebSearchIntentTest {
     }
 
     @Test
-    fun emptySlashSearchDoesNotTriggerSearch() {
-        assertNull(WebSearchIntent.queryFor("/search"))
-    }
-
-    @Test
-    fun longMessagesAreBoundedToSearchProviderLimit() {
-        assertEquals(240, WebSearchIntent.queryFor("a".repeat(300))?.length)
+    fun longExplicitQueriesAreBoundedToSearchProviderLimit() {
+        assertEquals(240, WebSearchIntent.queryFor("/search " + "a".repeat(300))?.length)
+        assertEquals(240, WebSearchIntent.queryFor("Найди в интернете: " + "a".repeat(300))?.length)
     }
 }
