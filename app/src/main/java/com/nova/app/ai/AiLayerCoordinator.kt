@@ -62,12 +62,18 @@ class AiLayerCoordinator(context: Context) {
 
     fun runHealthCheck(modelPath: String, runtimeReady: Boolean): Boolean {
         val model = File(modelPath)
-        val modelValid = model.isFile && model.length() > 1_048_576L && runCatching {
-            model.inputStream().use { input ->
-                val magic = ByteArray(4)
-                input.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
-            }
-        }.getOrDefault(false)
+        val modelValid = model.isFile && model.length() > 1_048_576L && when (model.extension.lowercase()) {
+            "gguf" -> runCatching {
+                model.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+                }
+            }.getOrDefault(false)
+            // LiteRT-LM containers do not use the GGUF magic. Their successful
+            // native load is checked independently by the runtimeReady condition.
+            "litertlm" -> true
+            else -> false
+        }
         val storageReady = app.filesDir.isDirectory && app.filesDir.usableSpace > 100L * 1024L * 1024L
         val syncReady = syncDir.isDirectory || syncDir.mkdirs()
         val checks = listOf(
