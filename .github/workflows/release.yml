@@ -1,22 +1,35 @@
 name: Release
 
 on:
+  # Start automatic releases only after the exact main-branch CI run succeeds.
+  # This avoids holding a runner while polling for tests to finish.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  # Manually pushed version tags retain their explicit release path.
   push:
-    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: read
 
 concurrency:
-  # A newer main push supersedes an older verification-only run. Tag releases
-  # use distinct groups and are never cancelled by a later main push.
-  group: release-${{ github.ref }}
+  # Each CI SHA and each version tag gets an independent release lane.
+  group: release-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
     name: Verify release version and tests
+    if: >-
+      ${{
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -25,12 +38,27 @@ jobs:
     outputs:
       release_tag: ${{ steps.version.outputs.tag }}
       should_release: ${{ steps.version.outputs.should_release }}
+      release_sha: ${{ steps.target.outputs.sha }}
     steps:
       # This job only inspects Git history and release metadata; submodules
       # are needed later by the APK build, not by the verification gate.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+
+      - name: Resolve exact release commit
+        id: target
+        env:
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            TARGET_SHA="$WORKFLOW_SHA"
+          else
+            TARGET_SHA="$GITHUB_SHA"
+          fi
+          echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Determine release tag and avoid duplicate releases
         id: version
@@ -38,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
           else
             VERSION="$(python3 - <<'PY'
@@ -66,16 +94,18 @@ jobs:
       - name: Verify commit is on main
         run: |
           git fetch origin main --no-tags
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+          git merge-base --is-ancestor "${{ steps.target.outputs.sha }}" origin/main || {
             echo "::error::Release commits must be reachable from main."
             exit 1
           }
 
+      # CI-triggered releases arrive only after CI has succeeded for this exact
+      # SHA. Keep the exact-SHA wait for manually pushed tags.
       - name: Wait for the unified Nova Full Test on this commit
-        if: steps.version.outputs.should_release == 'true'
+        if: steps.version.outputs.should_release == 'true' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ github.sha }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 90); do
@@ -119,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.verify.outputs.release_sha }}
           submodules: recursive
 
       - name: Set up JDK 17
@@ -188,7 +218,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.verify.outputs.release_tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.verify.outputs.release_sha }}
           files: |
             ${{ steps.apk.outputs.apk }}
             ${{ steps.apk.outputs.checksum }}
