@@ -24,10 +24,11 @@ jobs:
       release_tag: ${{ steps.version.outputs.tag }}
       should_release: ${{ steps.version.outputs.should_release }}
     steps:
+      # This job only inspects Git history and release metadata; submodules
+      # are needed later by the APK build, not by the verification gate.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: recursive
 
       - name: Determine release tag and avoid duplicate releases
         id: version
