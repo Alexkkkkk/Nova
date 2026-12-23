@@ -41,12 +41,12 @@ jobs:
             checks=$(gh api "repos/$REPOSITORY/commits/$PR_HEAD_SHA/check-runs?per_page=100")
             if jq -e '
               ["Python tests", "Android unit tests, lint and debug APK", "build",
-               "Audit Python dependencies", "Analyze Python"] as $names
+               "Audit Python dependencies", "Analyze Python", "CodeQL"] as $names
               | [.check_runs[] | select(.name as $n | $names | index($n))]
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
-              | ($required | length == 5)
+              | ($required | length == 6)
                 and all($required[]; .status == "completed" and .conclusion == "success")
             ' <<<"$checks" >/dev/null; then
               break
