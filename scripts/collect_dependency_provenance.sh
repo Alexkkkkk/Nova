@@ -112,12 +112,19 @@ gradle.projectsEvaluated {
 }
 GROOVY
 
-# Resolve the dependency graph and checksum in one Gradle invocation.
+# Keep the app build and custom artifact-view resolution in separate Gradle
+# invocations. With org.gradle.parallel=true, resolving :ai-local's runtime
+# configuration from a custom task while :app tasks are resolving project
+# dependencies can race Gradle's configuration locks.
+./gradlew --no-daemon \
+  :app:dependencies --configuration debugRuntimeClasspath \
+  :app:assembleDebug \
+  > "$OUT_DIR/gradle-dependency-graph.txt"
+
 LLAMATIK_PROVENANCE_OUT="$OUT_DIR/llamatik-artifact.txt" \
   ./gradlew --no-daemon --write-verification-metadata sha256 -I "$INIT_SCRIPT" \
-  :app:dependencies --configuration debugRuntimeClasspath \
-  :app:assembleDebug :writeLlamatikArtifactChecksum \
-  > "$OUT_DIR/gradle-dependency-graph.txt"
+  :writeLlamatikArtifactChecksum \
+  >> "$OUT_DIR/gradle-dependency-graph.txt"
 
 if [[ ! -s "$OUT_DIR/llamatik-artifact.txt" ]]; then
   echo "Resolved Llamatik artifact checksum was not written" >&2
