@@ -46,7 +46,7 @@ jobs:
               | sort_by(.completed_at // .started_at // .created_at)
               | group_by(.name)
               | map(last) as $required
-              | ($required | length == 6)
+              | ($required | length == 5)
                 and all($required[]; .status == "completed" and .conclusion == "success")
             ' <<<"$checks" >/dev/null; then
               break
