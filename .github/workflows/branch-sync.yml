@@ -91,7 +91,7 @@ jobs:
                 } else if (status === 409 || /conflict/i.test(message)) {
                   conflicts.push(`#${number}: merge conflict; left unchanged for manual resolution`);
                 } else if (status === 422) {
-                  conflicts.push(`#${number}: GitHub could not update this branch (HTTP 422); inspect PR checks and branch rules`);
+                  conflicts.push(`#${number}: GitHub could not update this branch (HTTP 422): ${message.slice(0, 220) || 'merge conflict or branch policy restriction'}`);
                 } else {
                   throw error;
                 }
