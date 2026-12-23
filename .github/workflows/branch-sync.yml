@@ -66,6 +66,12 @@ jobs:
                 skipped.push(`#${number}: source branch is main`);
                 continue;
               }
+              // Dependabot branches are maintained by Dependabot's own rebase/update
+              // lifecycle. The update-branch endpoint can return 404 for these PRs.
+              if (pr.user?.login === 'dependabot[bot]' || pr.head.ref.startsWith('dependabot/')) {
+                skipped.push(`#${number}: Dependabot branch; left to Dependabot update lifecycle`);
+                continue;
+              }
 
               try {
                 if (dryRun) {
