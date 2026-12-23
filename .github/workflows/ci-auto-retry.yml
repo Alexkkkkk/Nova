@@ -20,7 +20,8 @@ concurrency:
 jobs:
   retry-transient-failure:
     if: >-
-      ${{ github.event.workflow_run.conclusion == 'failure' &&
+      ${{ (github.event.workflow_run.conclusion == 'failure' ||
+          github.event.workflow_run.conclusion == 'timed_out') &&
           github.event.workflow_run.run_attempt == 1 &&
           github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
@@ -35,7 +36,7 @@ jobs:
 
             // Never check out or execute PR code here. This job only calls the
             // GitHub Actions API, and a run is retried at most once.
-            if (run.run_attempt !== 1 || run.conclusion !== 'failure') {
+            if (run.run_attempt !== 1 || !['failure', 'timed_out'].includes(run.conclusion)) {
               core.info('Retry limit reached or run is not a failure.');
               return;
             }
