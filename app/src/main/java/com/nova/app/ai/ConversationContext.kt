@@ -27,7 +27,8 @@ object ConversationContext {
         val summary = older.mapNotNull { (role, raw) ->
             val text = raw.replace(Regex("\\s+"), " ").trim()
             if (text.isBlank()) return@mapNotNull null
-            val sentence = text.substringBefore(Regex("[.!?](?:\\s|$)"))
+            val sentenceEnd = Regex("[.!?](?:\\s|$)").find(text)?.range?.first ?: text.length
+            val sentence = text.substring(0, sentenceEnd)
                 .trim().take(MAX_SUMMARY_LINE_CHARS)
             if (sentence.isBlank()) null
             else (if (role == "user") "Пользователь: " else "Nova: ") + sentence
