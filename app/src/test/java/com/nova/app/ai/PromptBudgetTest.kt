@@ -160,7 +160,7 @@ class PromptBudgetTest {
             budget = 20
         )
 
-        assertEquals(listOf("user", "assistant"), output.map { it.first })
+        assertEquals(listOf("system", "user"), output.map { it.first })
         assertTrue(total(output) <= 20)
     }
 
