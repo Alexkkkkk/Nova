@@ -228,7 +228,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (ModelFileIntegrity.isBundledModel(File(bundledPath))) {
                 bundledPath
             } else {
-                manager.modelFile(model).takeIf(manager::isDownloaded)?.absolutePath
+                manager.modelFile(model).takeIf { manager.isDownloaded(model) }?.absolutePath
             }
         } ?: return
         RuntimeDiagnostics.mark(
