@@ -136,8 +136,13 @@ class WebSearchClient(
 /** Only explicit user intent can send a query outside the device. */
 object WebSearchIntent {
     private val explicitPhrases = listOf(
+        "рекомендую посмотреть информацию в интернете",
+        "посмотреть информацию в интернете",
+        "найди информацию в интернете", "поищи информацию в интернете",
         "найди в интернете", "поищи в интернете",
         "проверь в интернете", "посмотри в интернете",
+        "посмотри информацию в интернете", "узнай в интернете",
+        "найди в сети", "поищи в сети", "проверь онлайн",
         "найди онлайн", "поищи онлайн",
         "search the web", "search online", "look up online",
         "look this up", "find online"
@@ -167,10 +172,15 @@ object WebSearchIntent {
 
         val phrase = explicitPhrases.firstOrNull(lower::contains) ?: return null
         val index = lower.indexOf(phrase)
-        val query = clean.removeRange(index, index + phrase.length)
+        val before = clean.substring(0, index).trim()
+        val after = clean.substring(index + phrase.length).trim()
+        // A polite lead-in such as "Рекомендую" is not part of the query.
+        val query = if (after.isNotBlank()) after else before
+        val normalized = query
+            .replace(Regex("(?iu)^(?:о|об|про|по поводу|на тему)\\\\s+"), "")
             .trim()
             .trimStart(':', '-', ' ', ',', '—')
-        return query.take(MAX_QUERY_CHARS).takeIf { it.isNotBlank() }
+        return normalized.take(MAX_QUERY_CHARS).takeIf { it.isNotBlank() }
     }
 
     private const val MAX_QUERY_CHARS = 240
