@@ -62,21 +62,35 @@ object PromptBudget {
         val priorityMessage = compactHistory[priorityIndex]
         val priorityText = fit(priorityMessage.second, budget)
         val kept = mutableListOf(priorityIndex to (priorityMessage.first to priorityText))
-        var total = TokenEstimator.estimate(priorityText)
-        val candidates = buildList {
-            for (index in compactHistory.lastIndex downTo (priorityIndex + 1)) add(index)
-            for (index in (priorityIndex - 1) downTo 0) add(index)
+        var remaining = (budget - TokenEstimator.estimate(priorityText)).coerceAtLeast(0)
+
+        // System context carries memory and retrieved web/GitHub facts. Reserve
+        // space for it before filling the remainder with older chat turns.
+        compactHistory.forEachIndexed { index, message ->
+            if (remaining <= 0 || index == priorityIndex || message.first != "system" ||
+                message.second.isBlank()
+            ) return@forEachIndexed
+            val fitted = fit(message.second, remaining)
+            val cost = TokenEstimator.estimate(fitted)
+            if (cost > 0) {
+                kept += index to ("system" to fitted)
+                remaining -= cost
+            }
         }
 
-        // Сначала берём новые реплики после последнего вопроса (например, при повторной
-        // генерации), затем предыдущий контекст. Пустые сообщения ничего не добавляют.
+        val candidates = buildList {
+            for (index in (priorityIndex - 1) downTo 0) add(index)
+            for (index in compactHistory.lastIndex downTo (priorityIndex + 1)) add(index)
+        }
         for (index in candidates) {
+            if (remaining <= 0) break
             val message = compactHistory[index]
-            if (message.second.isBlank()) continue
+            if (message.first == "system" || message.second.isBlank()) continue
             val cost = TokenEstimator.estimate(message.second)
-            if (total + cost > budget) continue
-            kept += index to message
-            total += cost
+            if (cost <= remaining) {
+                kept += index to message
+                remaining -= cost
+            }
         }
         return kept.sortedBy { it.first }.map { it.second }
     }

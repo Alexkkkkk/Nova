@@ -117,7 +117,6 @@ import java.util.Locale
 fun NovaApp(
     vm: ChatViewModel,
     onCheckForUpdates: () -> Unit,
-    onPickLocalModel: () -> Unit,
     onOpenModelCatalog: () -> Unit,
     versionName: String
 ) {
@@ -487,7 +486,6 @@ fun NovaApp(
         SettingsDialog(
             vm = vm,
             onDismiss = { showSettings = false },
-            onPickLocalModel = onPickLocalModel,
             onOpenModelCatalog = onOpenModelCatalog,
             onOpenGitHub = {
                 showSettings = false
@@ -870,7 +868,6 @@ fun MarkdownText(markdown: String) {
 fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
-    onPickLocalModel: () -> Unit,
     onOpenModelCatalog: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -1014,12 +1011,11 @@ fun SettingsDialog(
                 ) {
                     Text("Открыть каталог моделей")
                 }
-                FilledTonalButton(
-                    onClick = onPickLocalModel,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (localModelPath.isBlank()) "Импортировать GGUF-модель" else "Заменить GGUF-модель")
-                }
+                Text(
+                    "В Nova доступна одна модель: Qwen2.5 0.5B Q4_K_M. Импорт других GGUF-моделей отключён.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (localModelPath.isNotBlank()) {
                     TextButton(
                         onClick = vm::clearLocalModel,

@@ -12,8 +12,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Validation helpers for packaged and user-imported local model files. */
 object ModelFileIntegrity {
-    const val BUNDLED_MODEL_SIZE_BYTES = 986_048_768L
-    const val BUNDLED_MODEL_SHA256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
+    const val BUNDLED_MODEL_SIZE_BYTES = 491_400_032L
+    const val BUNDLED_MODEL_SHA256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
     const val MAX_IMPORTED_MODEL_BYTES = 4L * 1024L * 1024L * 1024L
     private const val MIN_GGUF_BYTES = 1_048_576L
     private val GGUF_MAGIC = byteArrayOf(0x47, 0x47, 0x55, 0x46)

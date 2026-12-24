@@ -112,9 +112,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
-            // Релизный APK уже содержит Qwen2.5-1.5B Q4_K_M. Не скачиваем вторую копию
+            // Релизный APK содержит единственную поддерживаемую модель Qwen2.5 0.5B Q4_K_M.
             // и не требуем интернет для первого запуска автономного слоя.
-            val file = if (spec.id == "qwen25-15b-q4km" && ModelFileIntegrity.isBundledModel(bundled)) {
+            val file = if (spec.id == "qwen25-05b-q4km" && ModelFileIntegrity.isBundledModel(bundled)) {
                 RuntimeDiagnostics.mark(context, "initialize:model-ready", "using bundled GGUF", bundled.absolutePath)
                 _state.value = LocalAiState.Downloading(1f)
                 bundled
@@ -304,12 +304,13 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             val startedAt = System.currentTimeMillis()
             var emittedChars = 0
             var estimatedOutputTokens = 0
+            val outputText = StringBuilder()
             var firstChunkAt: Long? = null
             RuntimeDiagnostics.mark(context, "generate:jni-start", "starting JNI token generation", current?.fileName ?: "")
             return guardedGeneration(operationId, enteredAt, fallback.generateStream(messages)
             .onEach {
+                outputText.append(it)
                 emittedChars += it.length
-                estimatedOutputTokens += TokenEstimator.estimate(it)
                 if (firstChunkAt == null) {
                     firstChunkAt = System.currentTimeMillis()
                     RuntimeDiagnostics.mark(
@@ -322,6 +323,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .onCompletion { cause ->
                 if (cause == null) {
+                    estimatedOutputTokens = TokenEstimator.estimate(outputText.toString())
                     val completedAt = System.currentTimeMillis()
                     val firstMs = firstChunkAt?.minus(startedAt) ?: -1
                     val decodeMs = firstChunkAt?.let { completedAt - it } ?: 0L
@@ -362,7 +364,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     "Llamatik" -> "same-as-decode"
                     else -> "backend-managed"
                 }
-                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvContinuationApiLastTurn=${engine.kvContinuationApiUsedLastTurn}; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
+                "profile=${it.deviceProfile}; threads=${it.threads}; prefillThreadsActual=$prefillThreadsActual; batch=${it.batchSize}; maxTokens=${it.maxTokens}; context=${it.contextTokens}; thermalStatus=${it.thermalStatus}; thermalHeadroom=${it.thermalHeadroom ?: "unavailable"}; mtpActive=${engine.mtpEnabled}; kvCache=backend-managed; kvCacheTypes=not-exposed-by-llamatik-adapter; mmap=true; flashAttention=false"
         } ?: "inference settings unavailable"
         val backendKey = when {
             backendName.equals("Llamatik", ignoreCase = true) -> "llamatik"
@@ -372,6 +374,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
         var startedAt = 0L
         var emittedChars = 0
         var estimatedOutputTokens = 0
+        val outputText = StringBuilder()
         var firstChunkAt: Long? = null
         return guardedGeneration(operationId, enteredAt, engine.streamChat(messages)
             .onStart {
@@ -387,8 +390,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                 )
             }
             .onEach { chunk ->
+                outputText.append(chunk)
                 emittedChars += chunk.length
-                estimatedOutputTokens += TokenEstimator.estimate(chunk)
                 if (firstChunkAt == null && chunk.isNotEmpty()) {
                     firstChunkAt = System.currentTimeMillis()
                     RuntimeDiagnostics.mark(
@@ -402,6 +405,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             .onCompletion { cause ->
                 when {
                     cause == null && emittedChars > 0 -> {
+                        estimatedOutputTokens = TokenEstimator.estimate(outputText.toString())
                         val completedAt = System.currentTimeMillis()
                         val firstMs = firstChunkAt?.minus(startedAt) ?: -1
                         val decodeMs = firstChunkAt?.let { completedAt - it } ?: 0L
@@ -411,7 +415,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         RuntimeDiagnostics.mark(
                             context,
                             "generate:$backendKey-complete",
-                            "stream completed; backend=$backendName; kvContinuationApi=${engine.kvContinuationApiUsedLastTurn}; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
+                            "stream completed; backend=$backendName; continuationApiInvoked=${engine.continuationApiInvokedLastTurn}; kvCacheReuse=not-exposed; chars=$emittedChars; estimatedOutputTokens=$estimatedOutputTokens; firstChunkMs=$firstMs; estimatedDecodeTps=$decodeTps; elapsedMs=${completedAt - startedAt}",
                             current?.fileName ?: ""
                         )
                     }

@@ -24,7 +24,7 @@ import com.nova.app.ai.ModelDiagnosticResult
 import com.nova.app.viewmodel.ChatViewModel
 
 @Composable
-fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit, onImport: () -> Unit) {
+fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
     val state by vm.localAiState.collectAsState()
     val snapshot by vm.runtimeSnapshot.collectAsState()
     val diagnostics by vm.modelDiagnostics.collectAsState()
@@ -53,15 +53,15 @@ fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit, onImport: () -> U
 
                 Text("Диагностика AI-слоя", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Последовательно проверяет каждую модель: файл, память, native backend и короткую генерацию. " +
-                        "Отсутствующие модели будут скачаны; тест может занять много времени и места.",
+                    "Проверяет единственную модель: файл, память, native backend и короткую генерацию. " +
+                        "Если модель отсутствует, она будет загружена; тест может занять несколько минут.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Button(
                     onClick = vm::runModelDiagnostics,
                     enabled = !diagnostics.running && state !is LocalAiState.Downloading && state !is LocalAiState.Initializing,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Проверить все модели") }
+                ) { Text("Проверить модель") }
                 if (diagnostics.running) {
                     val fraction = if (diagnostics.total == 0) 0f else diagnostics.completed.toFloat() / diagnostics.total
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
@@ -96,7 +96,7 @@ fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit, onImport: () -> U
         confirmButton = {
             TextButton(onClick = onDismiss, enabled = !diagnostics.running) { Text("Закрыть") }
         },
-        dismissButton = { TextButton(onClick = onImport, enabled = !diagnostics.running) { Text("Импортировать GGUF") } }
+        dismissButton = null
     )
 }
 
