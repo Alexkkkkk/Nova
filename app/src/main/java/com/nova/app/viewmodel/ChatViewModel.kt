@@ -292,6 +292,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun localModelDescription(): String {
+        val path = settings.localModelPath
+        return when {
+            path.isBlank() ->
+                "Единственная доступная модель: Qwen2.5 0.5B Q4_K_M. Встроенная модель ещё не подготовлена."
+            !File(path).isFile ->
+                "Модель Qwen2.5 0.5B Q4_K_M не найдена. Перезапустите подготовку локального AI-слоя."
+            else ->
+                "Активная модель: Qwen2.5 0.5B Q4_K_M · ${localRuntime.snapshot.value.backend ?: "ожидание запуска"}"
+        }
+    }
+
     fun clearLocalModel() {
         if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
             _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
@@ -306,7 +318,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     settings.localModelPath = ""
                     _localModelPath.value = ""
                     bundledModelChecked = false
-                    _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+                    _error.value = "Восстанавливаю единственную встроенную модель Qwen2.5 0.5B Q4_K_M."
                     ensureBundledModel()
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
