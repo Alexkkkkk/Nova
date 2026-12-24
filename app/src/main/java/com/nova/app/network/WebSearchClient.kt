@@ -177,7 +177,7 @@ object WebSearchIntent {
         // A polite lead-in such as "Рекомендую" is not part of the query.
         val query = if (after.isNotBlank()) after else before
         val normalized = query
-            .replace(Regex("(?iu)^(?:о|об|про|по поводу|на тему)\\\\s+"), "")
+            .replace(Regex("(?iu)^(?:о|об|про|по поводу|на тему)\\s+"), "")
             .trim()
             .trimStart(':', '-', ' ', ',', '—')
         return normalized.take(MAX_QUERY_CHARS).takeIf { it.isNotBlank() }
