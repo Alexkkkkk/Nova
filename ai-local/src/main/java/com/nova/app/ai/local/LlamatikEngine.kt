@@ -162,17 +162,30 @@ class LlamatikEngine {
             history.filter { it.first != "system" && it.second.isNotBlank() }
                 .forEach { add(it.first to it.second) }
         }
+        val promptBuildStartedAt = System.currentTimeMillis()
         val prompt = runCatching {
             LlamaBridge.applyChatTemplate(messages, addAssistantPrefix = true)
         }.getOrNull()?.takeIf { it.isNotBlank() }
+        Log.i(
+            "NovaLlamatik",
+            "prompt prepared: template=${prompt != null}, templateMs=${System.currentTimeMillis() - promptBuildStartedAt}, messages=${messages.size}, messageChars=${messages.sumOf { it.second.length }}, promptChars=${prompt?.length ?: -1}"
+        )
 
         val worker = launch(Dispatchers.IO) {
+            val nativeStartedAt = System.currentTimeMillis()
+            var firstNativeDeltaLogged = false
             try {
                 if (prompt != null) {
                     lastGenerationInvokedContinuationApi = true
                     LlamaBridge.generateContinueStream(prompt, object : GenStream {
                         override fun onDelta(text: String) {
-                            if (text.isNotEmpty()) trySend(text)
+                            if (text.isNotEmpty()) {
+                                if (!firstNativeDeltaLogged) {
+                                    firstNativeDeltaLogged = true
+                                    Log.i("NovaLlamatik", "native first delta: afterMs=${System.currentTimeMillis() - nativeStartedAt}, chars=${text.length}")
+                                }
+                                trySend(text)
+                            }
                         }
                         override fun onComplete(): Unit { close() }
                         override fun onError(message: String): Unit { close(IllegalStateException(message)) }
@@ -187,7 +200,15 @@ class LlamatikEngine {
                         system = effectiveSystem,
                         context = context,
                         user = last,
-                        onDelta = { delta -> if (delta.isNotEmpty()) trySend(delta) },
+                        onDelta = { delta ->
+                            if (delta.isNotEmpty()) {
+                                if (!firstNativeDeltaLogged) {
+                                    firstNativeDeltaLogged = true
+                                    Log.i("NovaLlamatik", "native first delta (context API): afterMs=${System.currentTimeMillis() - nativeStartedAt}, chars=${delta.length}")
+                                }
+                                trySend(delta)
+                            }
+                        },
                         onDone = { close() },
                         onError = { message -> close(IllegalStateException(message)) }
                     )
