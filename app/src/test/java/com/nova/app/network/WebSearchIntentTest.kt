@@ -46,6 +46,7 @@ class WebSearchIntentTest {
         assertNull(WebSearchIntent.queryFor("Объясни, как работает Kotlin coroutines"))
         assertNull(WebSearchIntent.queryFor("Что такое поиск в интернете?"))
         assertNull(WebSearchIntent.queryFor("Рекомендую посмотреть информацию в интернете, если нужны источники."))
+        assertNull(WebSearchIntent.queryFor("Рекомендую посмотреть информацию в интернете"))
     }
 
     @Test
