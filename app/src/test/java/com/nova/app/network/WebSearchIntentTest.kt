@@ -72,3 +72,41 @@ class WebSearchIntentTest {
         assertEquals(240, WebSearchIntent.queryFor("Найди в интернете: " + "a".repeat(300))?.length)
     }
 }
+
+
+class WebSearchProviderParserTest {
+    @Test
+    fun parsesBingRssItemsAndDecodesEntities() {
+        val client = WebSearchClient()
+        val xml = """<?xml version="1.0"?><rss><channel>
+            <item><title>Новости Казахстана &amp; региона</title>
+            <link>https://example.com/news</link>
+            <description><![CDATA[Свежая информация о событиях]]></description></item>
+        </channel></rss>"""
+        val results = client.parseBingRss(xml)
+        assertEquals(1, results.size)
+        assertEquals("Новости Казахстана & региона", results[0].title)
+        assertEquals("https://example.com/news", results[0].url)
+        assertEquals("Свежая информация о событиях", results[0].snippet)
+    }
+
+    @Test
+    fun ignoresInvalidRssLinks() {
+        val results = WebSearchClient().parseBingRss(
+            """<rss><channel><item><title>Bad</title><link>javascript:alert(1)</link>
+            <description>ignored</description></item></channel></rss>"""
+        )
+        assertEquals(0, results.size)
+    }
+
+    @Test
+    fun parsesDuckDuckGoResultLinks() {
+        val html = """<div class="result"><a class="result__a" href="https://example.com/a">Example result</a>
+            <a class="result__snippet">Useful snippet</a></div>"""
+        val results = WebSearchClient().parseDuckDuckGo(html)
+        assertEquals(1, results.size)
+        assertEquals("Example result", results[0].title)
+        assertEquals("https://example.com/a", results[0].url)
+        assertEquals("Useful snippet", results[0].snippet)
+    }
+}
