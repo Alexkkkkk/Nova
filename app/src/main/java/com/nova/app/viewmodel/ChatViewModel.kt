@@ -1015,7 +1015,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             RuntimeDiagnostics.mark(getApplication(), "web-search:start", "queryChars=${query.length}")
             val results = webSearchClient.search(query)
-            RuntimeDiagnostics.mark(getApplication(), "web-search:complete", "results=${results.size}")
+            RuntimeDiagnostics.mark(getApplication(), "web-search:complete", "provider=${webSearchClient.lastProvider}; results=${results.size}")
             val searchContext = if (results.isEmpty()) {
                 "Поиск в интернете по запросу «$query» не вернул результатов. Не утверждай, что проверил факты по источникам."
             } else {
