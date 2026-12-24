@@ -31,6 +31,14 @@ class WebSearchIntentTest {
             "последние обновления Android",
             WebSearchIntent.queryFor("Найди информацию в интернете: последние обновления Android")
         )
+        assertEquals(
+            "новые функции Qwen",
+            WebSearchIntent.queryFor("Можешь поискать в интернете: новые функции Qwen")
+        )
+        assertEquals(
+            "Qwen",
+            WebSearchIntent.queryFor("Посмотреть информацию в интернете о Qwen")
+        )
     }
 
     @Test
