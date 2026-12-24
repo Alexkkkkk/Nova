@@ -150,7 +150,7 @@ class PromptBudgetTest {
     }
 
     @Test
-    fun keepsRecentAssistantAfterLatestQuestionWhenItFits() {
+    fun reservesSystemContextBeforeOlderAssistantWhenBudgetIsTight() {
         val output = PromptBudget.fitHistory(
             listOf(
                 "system" to "Старый контекст ".repeat(100),
@@ -162,6 +162,16 @@ class PromptBudgetTest {
 
         assertEquals(listOf("system", "user"), output.map { it.first })
         assertTrue(total(output) <= 20)
+    }
+
+    @Test
+    fun keepsRecentAssistantWhenThereIsNoSystemContext() {
+        val input = listOf(
+            "user" to "Почему это работает?",
+            "assistant" to "Потому что тестовый ответ короткий."
+        )
+
+        assertEquals(input, PromptBudget.fitHistory(input, budget = 20))
     }
 
     @Test
