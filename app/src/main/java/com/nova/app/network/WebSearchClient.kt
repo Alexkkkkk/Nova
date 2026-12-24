@@ -22,6 +22,9 @@ class WebSearchClient(
         .followRedirects(true)
         .build()
 ) {
+    @Volatile var lastProvider: String = "none"
+        private set
+
     fun search(query: String): List<WebSearchResult> {
         val clean = query.trim().take(MAX_QUERY_CHARS)
         require(clean.isNotBlank()) { "Введите поисковый запрос" }
@@ -29,7 +32,7 @@ class WebSearchClient(
 
         try {
             val results = searchDuckDuckGo(clean)
-            if (results.isNotEmpty()) return results
+            if (results.isNotEmpty()) { lastProvider = "duckduckgo"; return results }
             failures += "DuckDuckGo: пустая выдача"
         } catch (error: Exception) {
             if (error is java.util.concurrent.CancellationException) throw error
@@ -38,12 +41,13 @@ class WebSearchClient(
 
         try {
             val results = searchBingRss(clean)
-            if (results.isNotEmpty()) return results
+            if (results.isNotEmpty()) { lastProvider = "bing-rss"; return results }
             failures += "Bing RSS: пустая выдача"
         } catch (error: Exception) {
             if (error is java.util.concurrent.CancellationException) throw error
             failures += "Bing RSS: " + (error.message ?: error.javaClass.simpleName)
         }
+        lastProvider = "failed"
         throw java.io.IOException("Поисковые службы не вернули результаты: " + failures.joinToString("; "))
     }
 
