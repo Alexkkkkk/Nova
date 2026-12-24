@@ -3,7 +3,6 @@ package com.nova.app.viewmodel
 import android.app.Application
 import com.nova.app.agent.AgentExecutor
 import com.nova.app.RuntimeDiagnostics
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
@@ -290,68 +289,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _localModelPath.value = ""
             }
             bundledModelChecked = ModelFileIntegrity.isBundledModel(target)
-        }
-    }
-
-    private fun isValidGguf(file: File): Boolean = ModelFileIntegrity.isGguf(file)
-
-    fun localModelDescription(): String {
-        val path = settings.localModelPath
-        return if (path.isBlank()) {
-            "Встроенный автономный слой активен. Можно импортировать GGUF-модель для полноценного локального inference."
-        } else if (!File(path).isFile) {
-            "Локальная модель не найдена: $path"
-        } else {
-            "Локальная модель: ${File(path).name} · ${localRuntime.snapshot.value.backend ?: "рантайм не поднят"}"
-        }
-    }
-
-    /** Копирует модель во внутреннее хранилище приложения; исходный URI больше не нужен. */
-    fun importLocalModel(uri: Uri) {
-        if (_busy.value || !modelMutationInProgress.compareAndSet(false, true)) {
-            _error.value = "Дождитесь завершения текущей операции с моделью или генерации."
-            return
-        }
-        viewModelScope.launch {
-            try {
-                localRuntime.withModelReplacement {
-                    val modelsDir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
-                    val target = File(modelsDir, "user-imported.gguf")
-                    val part = File(modelsDir, "user-imported.gguf.part")
-                    // Stage and validate before touching either active runtime or target.
-                    // A broken/unsupported import must not evict the currently working model.
-                    withContext(Dispatchers.IO) {
-                        part.delete()
-                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                            part.outputStream().use { output ->
-                                ModelFileIntegrity.copyBounded(input, output, ModelFileIntegrity.MAX_IMPORTED_MODEL_BYTES)
-                            }
-                        } ?: error("Не удалось открыть выбранный файл")
-                        if (!isValidGguf(part)) error("Файл не похож на GGUF или повреждён")
-                    }
-                    // The replacement lock guarantees no inference is using the mapped file.
-                    // Retire runtimes only after validation, immediately before atomic swap.
-                    closeLocalEngine()
-                    localRuntime.close()
-                    localEngineFailedPath = null
-                    RuntimeDiagnostics.mark(getApplication(), "import:prepare", "validated GGUF; runtime quiesced before atomic replacement")
-                    withContext(Dispatchers.IO) {
-                        ModelFileIntegrity.replaceAtomically(part, target)
-                    }
-                    settings.localModelPath = target.absolutePath
-                    _localModelPath.value = target.absolutePath
-                    RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
-                    _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
-                }
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
-                throw cancel
-            } catch (error: Exception) {
-                File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
-                _error.value = "Не удалось импортировать модель: ${error.message ?: "ошибка чтения файла"}"
-            } finally {
-                modelMutationInProgress.set(false)
-            }
         }
     }
 
