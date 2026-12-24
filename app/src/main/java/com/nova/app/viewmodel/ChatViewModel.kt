@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.app.ai.AiEngine
+import com.nova.app.ai.ConversationContext
 import com.nova.app.ai.AiLayerCoordinator
 import com.nova.app.ai.AiLayerStatus
 import com.nova.app.ai.LlamaCppEngine
@@ -960,8 +961,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val prepareStartedAt = System.currentTimeMillis()
         val enriched = withContext(Dispatchers.IO) {
             RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt, searching web and loading GitHub context")
+            val compactStartedAt = System.currentTimeMillis()
+            val compactedHistory = ConversationContext.compact(history)
+            val compactMs = System.currentTimeMillis() - compactStartedAt
             val githubStartedAt = System.currentTimeMillis()
-            val withGitHub = enrichExplicitGitHubLink(history)
+            val withGitHub = enrichExplicitGitHubLink(compactedHistory)
             val githubMs = System.currentTimeMillis() - githubStartedAt
             val webStartedAt = System.currentTimeMillis()
             val withWeb = enrichWebSearch(withGitHub)
@@ -975,7 +979,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             RuntimeDiagnostics.mark(
                 getApplication(),
                 "generate:prompt-prepare-breakdown",
-                "githubMs=$githubMs; webMs=$webMs; memoryMs=$memoryMs; fitHistoryMs=$fitMs; totalMs=${System.currentTimeMillis() - prepareStartedAt}; beforeMessages=${withMemory.size}; afterMessages=${fitted.size}; beforeChars=${withMemory.sumOf { it.second.length }}; afterChars=${fitted.sumOf { it.second.length }}"
+                "compactMs=$compactMs; githubMs=$githubMs; webMs=$webMs; memoryMs=$memoryMs; fitHistoryMs=$fitMs; totalMs=${System.currentTimeMillis() - prepareStartedAt}; beforeMessages=${withMemory.size}; afterMessages=${fitted.size}; beforeChars=${withMemory.sumOf { it.second.length }}; afterChars=${fitted.sumOf { it.second.length }}"
             )
             fitted
         }
@@ -1020,7 +1024,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun generateLocally(history: List<Pair<String, String>>): String =
         jniOrFallback(
             PromptBudget.fitHistory(
-                enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))),
+                enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(ConversationContext.compact(history)))),
                 promptBudgetForCurrentRuntime()
             )
         )
