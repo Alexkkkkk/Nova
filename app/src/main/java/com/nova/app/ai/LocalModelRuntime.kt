@@ -112,9 +112,9 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             RuntimeDiagnostics.mark(context, "initialize:start", "starting model initialization", spec.fileName)
             _state.value = LocalAiState.Downloading(0f)
             val bundled = File(context.filesDir, "models/nova-model.gguf")
-            // Релизный APK уже содержит Qwen2.5-1.5B Q4_K_M. Не скачиваем вторую копию
+            // Релизный APK содержит единственную поддерживаемую модель Qwen2.5 0.5B Q4_K_M.
             // и не требуем интернет для первого запуска автономного слоя.
-            val file = if (spec.id == "qwen25-15b-q4km" && ModelFileIntegrity.isBundledModel(bundled)) {
+            val file = if (spec.id == "qwen25-05b-q4km" && ModelFileIntegrity.isBundledModel(bundled)) {
                 RuntimeDiagnostics.mark(context, "initialize:model-ready", "using bundled GGUF", bundled.absolutePath)
                 _state.value = LocalAiState.Downloading(1f)
                 bundled
