@@ -957,15 +957,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // на Redmi это приводило к ANR при первом сообщении после неудачного
         // старта native runtime.
         val promptBudget = promptBudgetForCurrentRuntime()
+        val prepareStartedAt = System.currentTimeMillis()
         val enriched = withContext(Dispatchers.IO) {
             RuntimeDiagnostics.mark(getApplication(), "generate:prepare", "building prompt, searching web and loading GitHub context")
-            PromptBudget.fitHistory(enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))), promptBudget)
+            val githubStartedAt = System.currentTimeMillis()
+            val withGitHub = enrichExplicitGitHubLink(history)
+            val githubMs = System.currentTimeMillis() - githubStartedAt
+            val webStartedAt = System.currentTimeMillis()
+            val withWeb = enrichWebSearch(withGitHub)
+            val webMs = System.currentTimeMillis() - webStartedAt
+            val memoryStartedAt = System.currentTimeMillis()
+            val withMemory = enrichWithMemory(withWeb)
+            val memoryMs = System.currentTimeMillis() - memoryStartedAt
+            val fitStartedAt = System.currentTimeMillis()
+            val fitted = PromptBudget.fitHistory(withMemory, promptBudget)
+            val fitMs = System.currentTimeMillis() - fitStartedAt
+            RuntimeDiagnostics.mark(
+                getApplication(),
+                "generate:prompt-prepare-breakdown",
+                "githubMs=$githubMs; webMs=$webMs; memoryMs=$memoryMs; fitHistoryMs=$fitMs; totalMs=${System.currentTimeMillis() - prepareStartedAt}; beforeMessages=${withMemory.size}; afterMessages=${fitted.size}; beforeChars=${withMemory.sumOf { it.second.length }}; afterChars=${fitted.sumOf { it.second.length }}"
+            )
+            fitted
         }
         val estimatedPromptTokens = enriched.sumOf { TokenEstimator.estimate(it.second) }
+        val roleTokens = enriched.groupBy { it.first }
+            .entries.joinToString(",") { (role, items) -> "$role=${items.sumOf { TokenEstimator.estimate(it.second) }}" }
+        val inference = localRuntime.snapshot.value.inference
+        val formattingReserve = 128
+        val availableForHistory = inference?.let { it.contextTokens - it.maxTokens - formattingReserve }
+        val profileBudget = inference?.let { PromptBudget.forDeviceProfile(it.deviceProfile) }
+        val limitingFactor = when {
+            inference == null -> "default"
+            availableForHistory != null && availableForHistory.coerceAtLeast(64) <= (profileBudget ?: Int.MAX_VALUE) -> "context-reserve"
+            else -> "device-profile"
+        }
         RuntimeDiagnostics.mark(
             getApplication(),
             "generate:prompt-budget",
-            "estimated input tokens=$estimatedPromptTokens; budget=$promptBudget"
+            "estimated input tokens=$estimatedPromptTokens; budget=$promptBudget; roleTokens=$roleTokens; context=${inference?.contextTokens ?: "default"}; maxTokens=${inference?.maxTokens ?: "default"}; formattingReserve=$formattingReserve; contextCapacity=${availableForHistory ?: "default"}; deviceProfileBudget=${profileBudget ?: "default"}; limitingFactor=$limitingFactor; messages=${enriched.size}; chars=${enriched.sumOf { it.second.length }}"
         )
         RuntimeDiagnostics.mark(getApplication(), "generate:dispatch", "dispatching prompt to active runtime")
         if (localRuntime.isReady()) {
