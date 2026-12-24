@@ -215,80 +215,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Автозапуск локального рантайма без неожиданной загрузки большой модели.
-     * На Snapdragon 680 уже скачанная 0.5B Q4_K_M имеет приоритет; если её нет,
-     * сохраняется прежний встроенный 1.5B-путь. Компактные модели скачиваются
-     * только после явного выбора в каталоге пользователем.
+     * Automatically starts the only supported local model. Prefer an already
+     * downloaded copy when selected; otherwise use the verified APK-bundled copy.
      */
     private suspend fun autoStartBundledRuntime() {
         if (localRuntime.isReady()) return
         val app = getApplication<Application>()
+        val model = ModelCatalog.byId("qwen25-05b-q4km") ?: return
         val bundledPath = File(app.filesDir, "models/nova-model.gguf").absolutePath
-        val bundledSpec = ModelCatalog.byId("qwen25-15b-q4km") ?: return
-        val thermal = ThermalScheduler(app).current()
         val manager = ModelManager(app)
-        val compactSpecs = listOf("qwen25-05b-q4km", "qwen25-05b-q40", "qwen25-05b-q2k")
-            .mapNotNull(ModelCatalog::byId)
-        // SHA-256 verification reads the complete model file (hundreds of MB).
-        // Keep that disk/CPU work off the main thread during startup.
-        val compactCandidates = withContext(Dispatchers.IO) {
-            compactSpecs.filter(manager::isDownloaded)
+        val downloadedPath = withContext(Dispatchers.IO) {
+            manager.modelFile(model).takeIf(manager::isDownloaded)?.absolutePath
         }
-        // Honor the exact compact model the user already selected, even if a Xiaomi
-        // firmware reports an unexpected SoC/board string and profile detection falls
-        // back to "generic". Previously that mismatch skipped native startup entirely.
-        val configuredCompact = compactCandidates.firstOrNull {
-            manager.modelFile(it).absolutePath == settings.localModelPath
+        val selectedPath = when {
+            settings.localModelPath == bundledPath -> bundledPath
+            settings.localModelPath == downloadedPath && downloadedPath != null -> downloadedPath
+            ThermalScheduler(app).current().deviceProfile == "snapdragon-680" && downloadedPath != null -> downloadedPath
+            else -> return
         }
-        val preferred = configuredCompact ?: if (thermal.deviceProfile == "snapdragon-680") {
-            compactCandidates.firstOrNull()
-        } else null
         RuntimeDiagnostics.mark(
             app,
             "initialize:autostart-select",
-            "deviceProfile=${thermal.deviceProfile}; configuredCompact=${configuredCompact?.id ?: "none"}; selected=${preferred?.id ?: "bundled-or-skip"}; downloadedCompact=${compactCandidates.joinToString { it.id }}"
+            "model=${model.id}; selectedPath=$selectedPath; bundled=${selectedPath == bundledPath}"
         )
-        val spec = preferred ?: bundledSpec
-        val modelPath = preferred?.let { manager.modelFile(it).absolutePath } ?: bundledPath
-
-        if (preferred == null && settings.localModelPath != bundledPath) return
-        val primaryError = try {
-            localRuntime.initialize(spec)
-            null
+        try {
+            localRuntime.initialize(model)
+            if (selectedPath != bundledPath) {
+                settings.localModelPath = selectedPath
+                _localModelPath.value = selectedPath
+            }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Throwable) {
-            error
-        }
-        if (primaryError == null) {
-            if (preferred != null) {
-                settings.localModelPath = modelPath
-                _localModelPath.value = modelPath
-            }
-        } else {
-            android.util.Log.w("ChatViewModel", "Автозапуск ${spec.id} не удался: ${primaryError.message}")
-            // Fallbacks are restricted to files already present locally: startup
-            // must not silently download 400–500 MB over a metered connection.
-            val fallbackCandidates = if (preferred == null) {
-                compactCandidates
-            } else {
-                compactCandidates.dropWhile { it.id != spec.id }.drop(1)
-            }
-            for (compact in fallbackCandidates) {
-                try {
-                    localRuntime.initialize(compact)
-                    settings.localModelPath = manager.modelFile(compact).absolutePath
-                    _localModelPath.value = settings.localModelPath
-                    break
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (error: Throwable) {
-                    android.util.Log.w(
-                        "ChatViewModel",
-                        "Fallback ${compact.id} не поднялся: ${error.message}"
-                    )
-                }
-            }
+            android.util.Log.w("ChatViewModel", "Автозапуск ${model.id} не удался: ${error.message}")
         }
     }
 
@@ -466,7 +425,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
-                val modelPath = if (spec.id == "qwen25-15b-q4km") {
+                val modelPath = if (spec.id == "qwen25-05b-q4km") {
                     File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
                 } else {
                     File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
