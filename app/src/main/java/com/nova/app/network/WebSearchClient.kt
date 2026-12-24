@@ -113,7 +113,7 @@ class WebSearchClient(
             val snippet = xmlText(RSS_DESCRIPTION.find(item)?.groupValues?.get(1).orEmpty())
             if (title.isBlank() || !isHttpUrl(url)) null
             else WebSearchResult(title.take(MAX_TITLE_CHARS), url, snippet.take(MAX_SNIPPET_CHARS))
-        }.distinctBy { it.url }.take(MAX_RESULTS)
+        }.distinctBy { it.url }.take(MAX_RESULTS).toList()
 
     private fun hasClass(attributes: String, name: String): Boolean =
         CLASS.find(attributes)?.groupValues?.get(1)?.split(Regex("\\s+"))?.contains(name) == true
