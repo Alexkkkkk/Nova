@@ -1041,14 +1041,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun enrichWithMemory(history: List<Pair<String, String>>): List<Pair<String, String>> {
         val query = history.lastOrNull { it.first == "user" }?.second.orEmpty()
-        val facts = memoryManager.relevantFacts(query)
+        val facts = memoryManager.relevantFacts(query, maxFacts = 4, maxTokens = 64)
         if (facts.isEmpty()) return history
         val context = buildString {
             append("Проверенная локальная память пользователя. Используй только релевантные факты " +
                 "как контекст; если факт не относится к вопросу, игнорируй его. Не выдумывай новые факты:\n")
             facts.forEach { append("- ").append(it).append('\n') }
         }
-        return listOf("system" to context) + history
+        val existingSystem = history.filter { it.first == "system" && it.second.isNotBlank() }
+            .joinToString("\n\n") { it.second.trim() }
+        val mergedSystem = listOf(existingSystem, context)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        return listOf("system" to mergedSystem) + history.filterNot { it.first == "system" }
     }
 
     private fun jniOrFallback(history: List<Pair<String, String>>): String {
@@ -1119,13 +1123,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            // fitHistory preserves the last user message, not arbitrary system
-            // messages. Attach a bounded retrieval block to that message so the
-            // 256-token Snapdragon prompt budget cannot silently discard search.
+            // Keep retrieved sources in system context so prompt trimming never
+            // removes the user's actual question or silently drops search results.
             val boundedContext = PromptBudget.fit(searchContext, WEB_SEARCH_CONTEXT_TOKEN_BUDGET)
-            val enriched = history.toMutableList()
-            enriched[lastUserIndex] = "user" to (userText + "\n\n[Интернет-поиск]\n" + boundedContext)
-            enriched
+            listOf("system" to boundedContext) + history
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {
@@ -1179,6 +1180,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Жёсткий предел подмешиваемого GitHub-контекста: README репозитория не влезает в context. */
         const val GITHUB_CONTEXT_TOKEN_BUDGET = PromptBudget.GITHUB_CONTEXT_TOKEN_BUDGET
-        const val WEB_SEARCH_CONTEXT_TOKEN_BUDGET = 160
+        const val WEB_SEARCH_CONTEXT_TOKEN_BUDGET = 112
     }
 }
