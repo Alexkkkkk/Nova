@@ -486,7 +486,6 @@ fun NovaApp(
         SettingsDialog(
             vm = vm,
             onDismiss = { showSettings = false },
-            onPickLocalModel = onPickLocalModel,
             onOpenModelCatalog = onOpenModelCatalog,
             onOpenGitHub = {
                 showSettings = false
@@ -869,7 +868,6 @@ fun MarkdownText(markdown: String) {
 fun SettingsDialog(
     vm: ChatViewModel,
     onDismiss: () -> Unit,
-    onPickLocalModel: () -> Unit,
     onOpenModelCatalog: () -> Unit,
     onOpenGitHub: () -> Unit,
     onCheckForUpdates: () -> Unit,
