@@ -173,6 +173,9 @@ object WebSearchIntent {
         val phrase = explicitPhrases.firstOrNull(lower::contains) ?: return null
         val index = lower.indexOf(phrase)
         val before = clean.substring(0, index).trim()
+        // Do not treat quoted advice or recommendations as a user search command.
+        // Explicit intent phrases must begin the message (or be the full matched phrase).
+        if (before.isNotBlank()) return null
         val after = clean.substring(index + phrase.length).trim()
         // A polite lead-in such as "Рекомендую" is not part of the query.
         val query = if (after.isNotBlank()) after else before
