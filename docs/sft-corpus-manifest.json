@@ -9,12 +9,12 @@
     "user",
     "assistant"
   ],
-  "dialogues": 331,
+  "dialogues": 333,
   "sources": [
     {
       "source": "README.md",
-      "sha256": "aa9a9da781e35a28004ddfa8802db62f5dc86dfd821b937c3e7ea686a4dbafa9",
-      "chars": 11206
+      "sha256": "c211df2f8ee16e21db4b102a40ebc8bc0de675bcec9788e33007e5544633971b",
+      "chars": 11146
     },
     {
       "source": "CONTRIBUTING.md",
@@ -58,8 +58,8 @@
     },
     {
       "source": "docs/code-review.md",
-      "sha256": "8517249d905877b2930daa3ff2ff92bdfb4460e320d97fbba1a4bbbebe405fa4",
-      "chars": 13784
+      "sha256": "885e3515b1d19f1bc0ec939b93891745bacbe11be44a14b7565376869ef0e4a8",
+      "chars": 13128
     },
     {
       "source": "docs/crash-analysis-2026-12.md",
@@ -73,8 +73,8 @@
     },
     {
       "source": "docs/device-testing.md",
-      "sha256": "ba5e7e3f70fab055e07f97f14804737cf747bb0111f067041303da92f8cfc9ba",
-      "chars": 4248
+      "sha256": "f96078b6c7d78227da68bcb2b765c8ea9af339dc004f69a7ac273e6a14a9a483",
+      "chars": 4250
     },
     {
       "source": "docs/github-integration.md",
@@ -93,13 +93,13 @@
     },
     {
       "source": "docs/kimi-k3.md",
-      "sha256": "2ea3367b7994434dd42367f0c070b07c6df6dac42926d00056dd968f0dbf1429",
-      "chars": 2839
+      "sha256": "82304c287107b8244a0033e1acd9f16563c867a820fb08167a01635d690ec43f",
+      "chars": 2870
     },
     {
       "source": "docs/llamacpp-engine.md",
-      "sha256": "9dc062b9ebcb11fdc63cfc7c1273cf3c1eaebd0a8cf7809d1a490b653e5916e6",
-      "chars": 9544
+      "sha256": "c9b42c76b8ab6d00e61743f5ecfa0279587f115e3a356e31565d94317c5fa455",
+      "chars": 9647
     },
     {
       "source": "docs/local-ai-unified.md",
@@ -138,13 +138,13 @@
     },
     {
       "source": "docs/proteus.md",
-      "sha256": "9b4cdef78c3ab0ec761b952de51ae0463d0c6db05aa6f449db9e5a64ef441f38",
-      "chars": 2341
+      "sha256": "c4d7e9310c9e7c4d1f39aabbf06ca4b86331d7cb015019a4d18b9b77212b0171",
+      "chars": 2400
     },
     {
       "source": "docs/roadmap.md",
-      "sha256": "ccea3c9d05cfc2bfec90e1048e6098a0b0d47ebe6d724ed55680f268a3d1ce98",
-      "chars": 3074
+      "sha256": "64237b69ff01eb47ad5aa3b7fe89b1ba605bd557acabc5991d92e59a855c32de",
+      "chars": 3126
     },
     {
       "source": "docs/seedlm.md",

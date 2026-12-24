@@ -566,7 +566,7 @@ fun NovaApp(
                     Text("Символов в ответе: ${msg.content.length}")
                     Text("Оценка токенов: ~${msg.tokensEstimate}")
                     if (msg.latencyMs > 0) Text("Время ответа: ${formatDuration(msg.latencyMs)}")
-                    Text("Рантайм: ${snapshot.backend ?: "встроенный автономный слой Nova"}")
+                    Text("Рантайм: ${snapshot.backend ?: "не запущен"}")
                     Text(
                         "Токены оцениваются приближённо (символы / 4): встроенный счётчик llama.cpp " +
                             "в интерфейс пока не выведен. Внешних запросов нет, расход не тарифицируется.",
@@ -955,7 +955,7 @@ fun SettingsDialog(
                     CloudProviderCredentialRow(providerId, title, cloudSettings)
                 }
                 Text(
-                    "Собственный AI-слой",
+                    "Локальная модель",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -965,7 +965,7 @@ fun SettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Локальные AI-слои",
+                    "Состояние компонентов",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

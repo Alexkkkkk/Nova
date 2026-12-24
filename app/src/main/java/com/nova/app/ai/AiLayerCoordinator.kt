@@ -13,9 +13,8 @@ import java.io.File
 enum class AiLayerKind(val title: String) {
     UPDATE("Обновления"),
     OPTIMIZATION("Оптимизация"),
-    SELF_LEARNING("Самообучение"),
     SYNCHRONIZATION("Синхронизация"),
-    AUTONOMY("Автономия"),
+    MODEL_RUNTIME("Локальная модель"),
     HEALTH_CHECK("Проверка работоспособности")
 }
 
@@ -28,7 +27,6 @@ data class AiLayerStatus(
 
 class AiLayerCoordinator(context: Context) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("nova_ai_layers", Context.MODE_PRIVATE)
     private val syncDir = File(app.filesDir, "ai-sync")
     private val _states = MutableStateFlow(initialStates())
     val states: StateFlow<List<AiLayerStatus>> = _states.asStateFlow()
@@ -45,37 +43,37 @@ class AiLayerCoordinator(context: Context) {
         return params
     }
 
-    fun recordTrainingExample() {
-        val count = prefs.getInt("training_examples", 0) + 1
-        prefs.edit().putInt("training_examples", count).apply()
-        set(AiLayerKind.SELF_LEARNING, "активен", "локальных примеров: $count")
-    }
-
     fun synchronizeLocalState() {
         syncDir.mkdirs()
         File(syncDir, "state.txt").writeText(
-            "version=1\ntrainingExamples=${prefs.getInt("training_examples", 0)}\nupdatedAt=${System.currentTimeMillis()}\n",
+            "version=1\nupdatedAt=${System.currentTimeMillis()}\n",
             Charsets.UTF_8
         )
         set(AiLayerKind.SYNCHRONIZATION, "синхронизирован", "локальный manifest сохранён")
     }
 
-    fun refreshAutonomy(hasModel: Boolean) {
+    fun refreshModelStatus(hasModel: Boolean) {
         set(
-            AiLayerKind.AUTONOMY,
-            if (hasModel) "полная" else "fallback",
-            if (hasModel) "модель и память работают на устройстве" else "доступен rule-based слой без сети"
+            AiLayerKind.MODEL_RUNTIME,
+            if (hasModel) "готова" else "не запущена",
+            if (hasModel) "нативный runtime загрузил модель" else "генерация недоступна: нативная модель не загружена"
         )
     }
 
     fun runHealthCheck(modelPath: String, runtimeReady: Boolean): Boolean {
         val model = File(modelPath)
-        val modelValid = model.isFile && model.length() > 1_048_576L && runCatching {
-            model.inputStream().use { input ->
-                val magic = ByteArray(4)
-                input.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
-            }
-        }.getOrDefault(false)
+        val modelValid = model.isFile && model.length() > 1_048_576L && when (model.extension.lowercase()) {
+            "gguf" -> runCatching {
+                model.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 && magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+                }
+            }.getOrDefault(false)
+            // LiteRT-LM containers do not use the GGUF magic. Their successful
+            // native load is checked independently by the runtimeReady condition.
+            "litertlm" -> true
+            else -> false
+        }
         val storageReady = app.filesDir.isDirectory && app.filesDir.usableSpace > 100L * 1024L * 1024L
         val syncReady = syncDir.isDirectory || syncDir.mkdirs()
         val checks = listOf(
@@ -83,14 +81,13 @@ class AiLayerCoordinator(context: Context) {
             "runtime" to runtimeReady,
             "storage" to storageReady,
             "sync" to syncReady,
-            "fallback" to true
         )
         val failed = checks.filterNot { it.second }.map { it.first }
         val passed = failed.isEmpty()
         set(
             AiLayerKind.HEALTH_CHECK,
             if (passed) "исправно" else "требует внимания",
-            if (passed) "5/5 локальных проверок пройдено" else "не пройдено: ${failed.joinToString() }"
+            if (passed) "4/4 системные проверки пройдены" else "не пройдено: ${failed.joinToString() }"
         )
         return passed
     }
@@ -105,10 +102,9 @@ class AiLayerCoordinator(context: Context) {
         AiLayerStatus(kind = kind, detail = when (kind) {
             AiLayerKind.UPDATE -> "проверка GitHub Releases по запросу пользователя"
             AiLayerKind.OPTIMIZATION -> "память, температура и потоки устройства"
-            AiLayerKind.SELF_LEARNING -> "локальные подтверждённые факты и примеры"
             AiLayerKind.SYNCHRONIZATION -> "локальное состояние без отправки чатов"
-            AiLayerKind.AUTONOMY -> "локальная модель и безопасный fallback"
-            AiLayerKind.HEALTH_CHECK -> "модель, runtime, память, хранилище и fallback"
+            AiLayerKind.MODEL_RUNTIME -> "фактическое состояние нативной модели"
+            AiLayerKind.HEALTH_CHECK -> "модель, runtime, память и хранилище"
         })
     }
 }

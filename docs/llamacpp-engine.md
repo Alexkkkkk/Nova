@@ -4,7 +4,7 @@ This document describes the current Nova checkout, not the historical JNI-only i
 
 ## Runtime paths
 
-`LocalModelRuntime` asks `:ai-local` / `UnifiedEngine` to load the selected model first. GGUF models use Llamatik; LiteRT models use LiteRT-LM. If Llamatik cannot load a GGUF, Nova tries its own `LlamaCppEngine` JNI adapter. If both native paths fail, the chat layer falls back to the deterministic `LocalAiEngine` (which is a rules-based fallback, not a language model).
+`LocalModelRuntime` asks `:ai-local` / `UnifiedEngine` to load the selected model first. GGUF models use Llamatik; LiteRT models use LiteRT-LM. If Llamatik cannot load a GGUF, Nova tries its own `LlamaCppEngine` JNI adapter. If both native paths fail, chat reports the native inference error and does not generate or save a synthetic/template response.
 
 Llamatik is a separate Maven dependency, `com.llamatik:core:2.6.0`; Nova's git submodule pin does **not** identify the llama.cpp revision packaged inside that artifact. Nova does not include a Llamatik tracker-disable setting in this repository; claims about transitive SDK telemetry must be assessed against the actual resolved artifact and its runtime behavior.
 
@@ -23,7 +23,7 @@ git submodule update --init --recursive
 git -C app/src/main/cpp/llama.cpp rev-parse HEAD
 ```
 
-This identifies Nova's JNI fallback only. It should not be used to claim a specific version for Llamatik's separately packaged native library. NVD records were checked on 2026-12-21:
+This identifies Nova's JNI adapter only. It should not be used to claim a specific version for Llamatik's separately packaged native library. NVD records were checked on 2026-12-21:
 
 | CVE | Upstream affected builds | Relevance to Nova's checked-in build |
 | --- | --- | --- |
@@ -46,14 +46,14 @@ The Llamatik `:core` v2.6.0 module's Gradle source has no Firebase/Crashlytics/A
 
 ## JNI build
 
-The native fallback is enabled by default. CMake fails if the required llama.cpp submodule is absent; it does not silently build a stub. `-Pnova.enableNative=false` disables Nova's JNI native build for diagnostic builds. Supported JNI ABIs are `arm64-v8a` and `x86_64`. Vulkan is opt-in (`-Pnova.enableVulkan=true`) and needs a compatible Vulkan SDK/toolchain; it is not enabled in standard builds. Llamatik and Nova's JNI library use private/renamed linkage so Android does not resolve colliding llama.cpp shared-library SONAMEs.
+The native llama.cpp JNI engine is mandatory in every APK build. Gradle always configures CMake, and CMake fails if the required llama.cpp submodule is absent; it never silently builds or packages a stub. Supported JNI ABIs are `arm64-v8a` and `x86_64`. Vulkan is opt-in (`-Pnova.enableVulkan=true`) and needs a compatible Vulkan SDK/toolchain; it is not enabled in standard builds. Llamatik and Nova's JNI library use private/renamed linkage so Android does not resolve colliding llama.cpp shared-library SONAMEs.
 
 ```bash
 git submodule update --init --recursive
 ./gradlew --no-daemon :app:assembleDebug
 ```
 
-The JNI bridge currently exposes model initialization, generation/cancellation/free, build information, profile application, KV-cache profile application, and capability probes. C++ and Kotlin declarations should remain in sync when changing `LlamaCppEngine`.
+The JNI bridge is mandatory in every APK build and always compiles against the pinned llama.cpp source. A stub JNI library is forbidden at compile time. The bridge exposes model initialization, generation/cancellation/free, build information, profile application, KV-cache profile application, and capability probes. C++ and Kotlin declarations should remain in sync when changing `LlamaCppEngine`.
 
 ## Model integrity and import
 

@@ -53,7 +53,6 @@ data class RuntimeSnapshot(
  * Рантаймы живут в модуле :ai-local:
  *  - LiteRT-LM (.litertlm) — GPU/NPU, если модель есть и бэкенд поднялся;
  *  - Llamatik (.gguf)      — llama.cpp с MTP и KV-сессиями;
- *  - LocalAiEngine         — детерминированный fallback без модели (в ChatViewModel).
  *
  * Загрузка моделей остаётся здесь: у app-версии ModelManager есть докачка по Range
  * и проверка свободного места, которых нет у простого загрузчика из :ai-local.
@@ -73,10 +72,10 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
     /** Запасной JNI-движок приложения (llama.cpp из app/src/main/cpp),
      *  используется, если библиотека Llamatik не поднялась. */
-    private var fallbackEngine: LlamaCppEngine? = null
+    private var jniEngine: LlamaCppEngine? = null
 
     /** Готов ли хоть один нативный рантайм. */
-    fun isReady(): Boolean = engine.isReady || fallbackEngine != null
+    fun isReady(): Boolean = engine.isReady || jniEngine != null
 
     /**
      * Serializes a model-file replacement with initialization and inference.
@@ -190,7 +189,6 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     contextTokens = safeContext,
                     batchSize = profile?.batch ?: thermal.batchSize,
                     maxTokens = thermal.maxTokens,
-                    fallback = LocalAiEngine(),
                     prefillThreads = profile?.prefillThreads ?: thermal.prefillThreads
                 )
                 RuntimeDiagnostics.mark(context, "initialize:jni-load", engine.lastLoadError ?: "trying JNI fallback", file.absolutePath, safeContext)
@@ -200,7 +198,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                         val memoryProfileApplied = profileApplied &&
                             native.applyMemoryProfile(profile.copy(context = safeContext))
                         if (!profileApplied || !memoryProfileApplied) {
-                            val reason = native.lastFallbackReason ?: "JNI не применил optimization profile"
+                            val reason = native.lastFailureReason ?: "JNI не применил optimization profile"
                             native.close()
                             error(reason)
                         }
@@ -208,8 +206,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     // The JNI candidate is now ready; retire the previous
                     // UnifiedEngine runtime and any previous JNI fallback only now.
                     engine.close()
-                    fallbackEngine?.close()
-                    fallbackEngine = native
+                    jniEngine?.close()
+                    jniEngine = native
                     current = spec
                     val effectiveInference = thermal.copy(
                         threads = profile?.threads ?: thermal.threads,
@@ -230,17 +228,17 @@ class LocalModelRuntime(private val context: Context) : Closeable {
                     RuntimeDiagnostics.mark(context, "ready:jni", "llama.cpp JNI ready; profile=${thermal.deviceProfile}; threads=${effectiveInference.threads}/${effectiveInference.prefillThreads}; batch=${effectiveInference.batchSize}", file.absolutePath, safeContext)
                     return@withContext
                 }
-                RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFallbackReason ?: "nativeInit failed", file.absolutePath, safeContext)
+                RuntimeDiagnostics.mark(context, "initialize:jni-failed", native.lastFailureReason ?: "nativeInit failed", file.absolutePath, safeContext)
                 native.close()
                 error(engine.lastLoadError ?: "Рантайм не запустился: проверьте ABI, файл модели и свободную память")
             }
             if (!ok) {
                 // A .litertlm file must never be sent to the GGUF-only JNI loader.
-                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF fallback неприменим")
+                error(engine.lastLoadError ?: "LiteRT backend не смог загрузить модель; GGUF JNI adapter неприменим")
             }
 
-            fallbackEngine?.close()
-            fallbackEngine = null
+            jniEngine?.close()
+            jniEngine = null
             current = spec
             val effectiveInference = thermal.copy(
                 threads = profile?.threads ?: thermal.threads,
@@ -299,7 +297,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     fun generate(messages: List<Pair<String, String>>): Flow<String> {
         val operationId = operationIds.incrementAndGet()
         val enteredAt = System.currentTimeMillis()
-        val fallback = fallbackEngine
+        val fallback = jniEngine
         if (fallback != null) {
             val startedAt = System.currentTimeMillis()
             var emittedChars = 0
@@ -338,13 +336,12 @@ class LocalModelRuntime(private val context: Context) : Closeable {
             }
             .catch { error ->
                 if (error !is kotlinx.coroutines.CancellationException) {
-                    val reason = fallback.lastFallbackReason ?: error.message ?: error.javaClass.simpleName
+                    val reason = fallback.lastFailureReason ?: error.message ?: error.javaClass.simpleName
                     RuntimeDiagnostics.mark(context, "generate:jni-failed", reason, current?.fileName ?: "")
                     // Do not report the failed JNI instance as ready or retry it on
-                    // every subsequent message. ChatViewModel will show an explicit
-                    // fallback notice and use its deterministic engine for this turn.
-                    if (fallbackEngine === fallback) {
-                        fallbackEngine = null
+                    // every subsequent message. ChatViewModel will surface the native inference error to the user.
+                    if (jniEngine === fallback) {
+                        jniEngine = null
                         fallback.close()
                     }
                 }
@@ -460,7 +457,7 @@ class LocalModelRuntime(private val context: Context) : Closeable {
     }
 
     fun generateSync(messages: List<Pair<String, String>>): String {
-        val fallback = fallbackEngine
+        val fallback = jniEngine
         if (fallback != null) return fallback.generate(messages)
         return if (!engine.isReady) error("Локальная модель не инициализирована")
         else engine.streamChat(messages).blockingCollect()
@@ -476,8 +473,8 @@ class LocalModelRuntime(private val context: Context) : Closeable {
 
     override fun close() {
         engine.close()
-        fallbackEngine?.close()
-        fallbackEngine = null
+        jniEngine?.close()
+        jniEngine = null
         current = null
         _snapshot.value = RuntimeSnapshot()
         _state.value = LocalAiState.Idle

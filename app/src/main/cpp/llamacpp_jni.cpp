@@ -4,10 +4,12 @@
 // Переименование пакета, класса или Kotlin-метода ломает линковку
 // (UnsatisfiedLinkError на System.loadLibrary).
 //
-// Сборка ведётся в двух режимах:
-//   NOVA_WITH_LLAMACPP=1 — реальный инференс (нужен сабмодуль llama.cpp);
-//   без define          — stub: символы экспортируются, nativeInit бросает
-//                         IllegalStateException, Kotlin откатывается на LocalAiEngine.
+// This JNI library must always be compiled against the pinned llama.cpp source.
+// CMake fails closed if the submodule is absent; do not build a stub inference library.
+
+#ifndef NOVA_WITH_LLAMACPP
+#error "Nova requires real llama.cpp inference; stub JNI builds are forbidden."
+#endif
 
 #include <jni.h>
 #include <android/log.h>

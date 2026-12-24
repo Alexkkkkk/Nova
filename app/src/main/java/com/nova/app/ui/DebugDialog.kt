@@ -82,7 +82,7 @@ fun DebugDialog(
     val runtimeDescription = if (runtime.native && runtime.backend != null) {
         "Нативный backend загружен: ${runtime.backend}. Это подтверждает загрузку модели/контекста, но не генерацию токенов."
     } else {
-        "Нативная модель не запущена: приложение работает на rule-based fallback."
+        "Нативная модель не запущена: генерация недоступна до загрузки совместимой модели."
     }
     val copyText = buildString {
         appendLine("Nova v$versionName — Debug / диагностика")

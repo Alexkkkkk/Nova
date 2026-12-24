@@ -2,7 +2,7 @@ package com.nova.app
 
 import com.nova.app.agent.AgentExecutorTest
 import com.nova.app.ai.LlamaPromptTest
-import com.nova.app.ai.LocalAiEngineTest
+import com.nova.app.ai.AiLayerCoordinatorTest
 import com.nova.app.ai.MemoryGuardTest
 import com.nova.app.ai.MemoryLearningTest
 import com.nova.app.ai.MemoryManagerDatabaseTest
@@ -29,7 +29,7 @@ import org.junit.runners.Suite
 @Suite.SuiteClasses(
     AgentExecutorTest::class,
     LlamaPromptTest::class,
-    LocalAiEngineTest::class,
+    AiLayerCoordinatorTest::class,
     MemoryGuardTest::class,
     MemoryLearningTest::class,
     MemoryManagerDatabaseTest::class,

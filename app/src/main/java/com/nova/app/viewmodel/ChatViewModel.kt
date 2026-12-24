@@ -6,11 +6,9 @@ import com.nova.app.RuntimeDiagnostics
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.nova.app.ai.AiEngine
 import com.nova.app.ai.AiLayerCoordinator
 import com.nova.app.ai.AiLayerStatus
 import com.nova.app.ai.LlamaCppEngine
-import com.nova.app.ai.LocalAiEngine
 import com.nova.app.ai.LocalAiState
 import com.nova.app.ai.LocalModelRuntime
 import com.nova.app.ai.ModelDiagnosticsProgress
@@ -121,7 +119,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsRepository.get(app)
     private val githubClient = GitHubClient()
     private val webSearchClient = WebSearchClient()
-    private val fallbackEngine: AiEngine = LocalAiEngine()
     private val localRuntime = LocalModelRuntime(app)
     private val aiLayerCoordinator = AiLayerCoordinator(app)
     val aiLayers: StateFlow<List<AiLayerStatus>> = aiLayerCoordinator.states
@@ -208,7 +205,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             ensureBundledModel()
             autoStartBundledRuntime()
-            aiLayerCoordinator.refreshAutonomy(localRuntime.isReady())
+            aiLayerCoordinator.refreshModelStatus(localRuntime.isReady())
             aiLayerCoordinator.runHealthCheck(settings.localModelPath, localRuntime.isReady())
         }
     }
@@ -340,7 +337,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun localModelDescription(): String {
         val path = settings.localModelPath
         return if (path.isBlank()) {
-            "Встроенный автономный слой активен. Можно импортировать GGUF-модель для полноценного локального inference."
+            "Локальная модель не выбрана. Импортируйте совместимую GGUF- или LiteRT-модель для генерации."
         } else if (!File(path).isFile) {
             "Локальная модель не найдена: $path"
         } else {
@@ -383,7 +380,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     settings.localModelPath = target.absolutePath
                     _localModelPath.value = target.absolutePath
                     RuntimeDiagnostics.mark(getApplication(), "import:complete", "validated and installed GGUF", target.absolutePath)
-                    _error.value = "Модель импортирована: ${target.name}. Автономный AI-слой готов."
+                    _error.value = "Модель импортирована: ${target.name}. Проверьте запуск нативного runtime перед генерацией."
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 File(getApplication<Application>().filesDir, "models/user-imported.gguf.part").delete()
@@ -411,7 +408,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     settings.localModelPath = ""
                     _localModelPath.value = ""
                     bundledModelChecked = false
-                    _error.value = "Импортированная модель отключена. Восстанавливаю встроенный автономный слой."
+                    _error.value = "Импортированная модель отключена. Локальная генерация остановлена до выбора другой модели."
                     ensureBundledModel()
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -770,7 +767,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val saved = memoryManager.remember(fact)
             if (saved) {
-                aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 _error.value = "Запомнил локально: ${fact.take(120)}"
             } else {
@@ -783,7 +779,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val approved = memoryManager.approve(candidateId)
             if (approved) {
-                aiLayerCoordinator.recordTrainingExample()
                 aiLayerCoordinator.synchronizeLocalState()
                 _error.value = "Воспоминание добавлено в локальную память."
             }
@@ -876,19 +871,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 "completed=$completed; elapsedMs=${System.currentTimeMillis() - startedAt}; chars=${sb.length}"
             )
             if (!completed) {
-                val timeoutMessage = "Нативная модель не завершила генерацию за 180 секунд. Ниже показан ответ резервного режима, не ответ Qwen."
+                val timeoutMessage = "Нативная модель не завершила генерацию за 180 секунд. Ответ не сформирован."
                 RuntimeDiagnostics.mark(getApplication(), "generate:timeout", timeoutMessage)
-                sb.clear()
-                sb.append(timeoutMessage).append("\n\n").append(fallbackEngine.generate(history))
-                _streaming.value = sb.toString()
+                _error.value = timeoutMessage
+                return
             }
             if (sb.isEmpty()) {
-                // Ни один рантайм не поднялся — явно обозначаем fallback, не выдавая
-                // rule-based ответ за результат Qwen.
-                val fallbackNotice = "Нативная модель не вернула токены. Ниже показан ответ резервного режима, не ответ Qwen."
-                RuntimeDiagnostics.mark(getApplication(), "generate:empty", fallbackNotice)
-                sb.append(fallbackNotice).append("\n\n").append(fallbackEngine.generate(history))
-                _streaming.value = sb.toString()
+                // Нативный поток завершился без токенов: не сохраняем пустой или
+                // синтетический ответ как результат модели.
+                val emptyNotice = "Нативная модель завершила запрос без токенов. Ответ не сформирован."
+                RuntimeDiagnostics.mark(getApplication(), "generate:empty", emptyNotice)
+                _error.value = emptyNotice
+                return
             }
             if (sb.isNotEmpty()) {
                 RuntimeDiagnostics.mark(
@@ -910,7 +904,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 )
                 if (saved) {
-                    aiLayerCoordinator.recordTrainingExample()
                     aiLayerCoordinator.synchronizeLocalState()
                     RuntimeDiagnostics.mark(
                         getApplication(),
@@ -947,13 +940,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      *   1. :ai-local  — LiteRT-LM (.litertlm, GPU/NPU), если такой модели загружен;
      *   2. :ai-local  — Llamatik (llama.cpp, GGUF, MTP, KV-сессии);
      *   3. LlamaCppEngine — собственный JNI-движок (совместимость со старыми сборками);
-     *   4. LocalAiEngine  — детерминированные правила, работает всегда и без модели.
      * Выбор 1/2 делает UnifiedEngine внутри :ai-local по engineType модели;
      * здесь решается только «есть ли вообще нативный рантайм».
      */
     private suspend fun streamLocally(history: List<Pair<String, String>>): Flow<String> {
         // enrichExplicitGitHubLink() может читать публичный GitHub URL, а
-        // jniOrFallback() синхронно открывает GGUF. Оба пути запрещены на Main:
+        // generateWithJni() синхронно открывает GGUF. Оба пути запрещены на Main:
         // на Redmi это приводило к ANR при первом сообщении после неудачного
         // старта native runtime.
         val promptBudget = promptBudgetForCurrentRuntime()
@@ -972,24 +964,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         return localRuntime.generate(enriched)
                 .catch {
                     // Рантайм только что отказал по этому же prompt. Повторный вызов
-                    // через jniOrFallback() замыкал цикл: ошибка -> тот же натив -> ошибка,
+                    // через повторный JNI-вызов замыкал цикл: ошибка -> тот же натив -> ошибка,
                     // и на устройстве это выглядело как «не отвечает, потом вылетает».
-                    // Отвечаем детерминированным слоем и помечаем путь как нерабочий.
+                    // Ошибка native inference должна оставаться ошибкой, а не превращаться
+                    // в синтетический текст. Сохраняем причину и не запускаем тот же backend повторно.
                     localEngineFailedPath = settings.localModelPath
                     val reason = it.message ?: "native stream failed"
                     RuntimeDiagnostics.mark(getApplication(), "generate:runtime-failed", reason)
-                    emit("Не удалось получить ответ Qwen через JNI: $reason. Ниже показан ответ резервного режима.\n\n" + fallbackEngine.generate(enriched))
+                    throw it
                 }
                 .flowOn(Dispatchers.Default)
         }
         return flow {
-            emit(withContext(Dispatchers.Default) { jniOrFallback(enriched) })
+            emit(withContext(Dispatchers.Default) { generateWithJni(enriched) })
         }
     }
 
     /** Синхронный путь (тесты, не-стриминговые вызовы). */
     private suspend fun generateLocally(history: List<Pair<String, String>>): String =
-        jniOrFallback(
+        generateWithJni(
             PromptBudget.fitHistory(
                 enrichWithMemory(enrichWebSearch(enrichExplicitGitHubLink(history))),
                 promptBudgetForCurrentRuntime()
@@ -1018,15 +1011,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return listOf("system" to context) + history
     }
 
-    private fun jniOrFallback(history: List<Pair<String, String>>): String {
+    private fun generateWithJni(history: List<Pair<String, String>>): String {
         val path = settings.localModelPath
         if (path.isBlank() || !File(path).isFile) {
-            RuntimeDiagnostics.mark(getApplication(), "generate:fallback", "model path is empty or missing")
-            return fallbackEngine.generate(history)
+            val reason = "Локальная модель не выбрана или файл модели отсутствует. Импортируйте GGUF/LiteRT-модель и повторите запрос."
+            RuntimeDiagnostics.mark(getApplication(), "generate:no-model", reason)
+            throw IllegalStateException(reason)
         }
         if (localEngineFailedPath == path) {
-            RuntimeDiagnostics.mark(getApplication(), "generate:fallback", "native path previously failed", path)
-            return fallbackEngine.generate(history)
+            val reason = "Нативный backend ранее завершился ошибкой для этой модели. Перезагрузите модель перед повторной генерацией."
+            RuntimeDiagnostics.mark(getApplication(), "generate:backend-disabled", reason, path)
+            throw IllegalStateException(reason)
+        }
+        // The app JNI adapter is llama.cpp and accepts GGUF only. A failed
+        // LiteRT initialization must stay a visible LiteRT error; never pass its
+        // container file to the unrelated GGUF loader.
+        if (!path.endsWith(".gguf", ignoreCase = true)) {
+            val reason = "Выбранная модель не является GGUF. Для неё требуется успешно запущенный LiteRT-LM runtime; JNI llama.cpp поддерживает только GGUF."
+            RuntimeDiagnostics.mark(getApplication(), "generate:wrong-backend-format", reason, path)
+            throw IllegalStateException(reason)
         }
         RuntimeDiagnostics.mark(getApplication(), "generate:jni", "starting JNI generation", path)
         if (localEngine == null || localEnginePath != path) {
@@ -1039,22 +1042,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 contextTokens = thermal.contextTokens,
                 batchSize = thermal.batchSize,
                 maxTokens = thermal.maxTokens,
-                fallback = fallbackEngine
             )
             localEnginePath = path
         }
-        val engine = localEngine ?: return fallbackEngine.generate(history)
-        val result = engine.generate(history)
-        engine.lastFallbackReason?.let { reason ->
-            // Native-ошибка уже обработана внутри LlamaCppEngine: он вернул
-            // безопасный fallback. Не показываем внутреннюю диагностику как
-            // красную ошибку чата и не повторяем неудачную загрузку каждый раз.
+        val engine = localEngine ?: throw IllegalStateException("JNI backend не создан")
+        return try {
+            engine.generate(history).also {
+                RuntimeDiagnostics.mark(getApplication(), "generate:jni-complete", "native generation returned; chars=${it.length}", path)
+            }
+        } catch (error: Throwable) {
             localEngineFailedPath = path
-            RuntimeDiagnostics.mark(getApplication(), "generate:jni-fallback", reason, path)
-            android.util.Log.w("ChatViewModel", "GGUF fallback: $reason")
+            RuntimeDiagnostics.mark(getApplication(), "generate:jni-failed", error.message ?: error.javaClass.simpleName, path)
+            throw error
         }
-        RuntimeDiagnostics.mark(getApplication(), "generate:complete", "generation returned", path)
-        return result
     }
 
     /**

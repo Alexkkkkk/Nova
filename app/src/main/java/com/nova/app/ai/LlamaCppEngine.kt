@@ -15,21 +15,14 @@ import java.io.File
 /**
  * Локальный движок на llama.cpp (GGUF) через JNI.
  *
- * Реализует тот же контракт [AiEngine], что и [LocalAiEngine]; поэтому подменяется
- * одной строкой в месте создания движка, без изменений в UI, ViewModel и сети.
- *
- * Правила деградации:
- *  - нативная библиотека не загрузилась  → откат на [fallback];
- *  - файл модели не найден               → откат на [fallback];
- *  - ошибка внутри nativeInit/nativeGenerate → откат на [fallback].
- * Причина последнего отката доступна через [lastFallbackReason], а полная сводка — [describe].
- * Приложение никогда не падает из-за отсутствия библиотеки или модели.
+ * Нативный GGUF-движок через JNI. Ошибки загрузки и генерации возвращаются
+ * вызывающему слою; текстовая заглушка или синтетический ответ не подставляются.
+ * Причина последней ошибки доступна через [lastFailureReason].
  * Параметры threads/contextTokens/maxTokens задаются [LocalModelRuntime] после
  * проверки MemoryGuard и ThermalScheduler, поэтому JNI-путь не обходит адаптацию.
  *
- * Нативная часть находится в `app/src/main/cpp/` и собирается по умолчанию
- * (`nova.enableNative=true`); stub-режим включается только явно через
- * `-Pnova.enableNative=false` (см. `docs/llamacpp-engine.md`).
+ * Нативная часть находится в `app/src/main/cpp/` и обязательна для каждой APK-сборки.
+ * Сборка без реального llama.cpp запрещена на уровне Gradle и CMake.
  */
 class LlamaCppEngine(
     private val modelPath: String?,
@@ -42,10 +35,9 @@ class LlamaCppEngine(
     private val temperature: Float = 0.65f,
     private val topK: Int = 40,
     private val topP: Float = 0.95f,
-    private val fallback: AiEngine = LocalAiEngine(),
     private val libraryLoader: () -> Unit = { System.loadLibrary(LIBRARY_NAME) },
     private val prefillThreads: Int = threads
-) : AiEngine, Closeable {
+) : Closeable {
 
     private val lock = Any()
 
@@ -55,19 +47,16 @@ class LlamaCppEngine(
     @Volatile
     private var generationHandle: Long = 0L
 
-    var lastFallbackReason: String? = null
+    var lastFailureReason: String? = null
         private set
 
-    /**
-     * Загрузка библиотеки выполняется один раз и никогда не бросает исключение наружу:
-     * отсутствие `.so` — штатная ситуация для сборки без NDK.
-     */
+    /** Проверка загрузки обязательной JNI-библиотеки; отсутствие .so считается ошибкой runtime. */
     private val libraryLoadError: String? by lazy {
         try {
             libraryLoader()
             null
         } catch (t: Throwable) {
-            Log.w(TAG, "Не удалось загрузить $LIBRARY_NAME, работаем без нативного слоя", t)
+            Log.e(TAG, "Не удалось загрузить $LIBRARY_NAME", t)
             t.message ?: t.javaClass.simpleName
         }
     }
@@ -81,17 +70,17 @@ class LlamaCppEngine(
     val nativeAvailable: Boolean
         get() = libraryLoadError == null && modelFile != null
 
-    override fun generate(messages: List<Pair<String, String>>): String {
-        lastFallbackReason = null
-        if (messages.isEmpty()) return fallback.generate(messages)
+    fun generate(messages: List<Pair<String, String>>): String {
+        lastFailureReason = null
+        require(messages.isNotEmpty()) { "Пустая история не может быть отправлена в модель" }
 
         val file = modelFile
         if (libraryLoadError != null || file == null) {
-            lastFallbackReason = when {
+            lastFailureReason = when {
                 libraryLoadError != null -> "нативная библиотека недоступна: $libraryLoadError"
                 else -> "файл модели не найден: ${modelPath ?: "путь не задан"}"
             }
-            return fallback.generate(messages)
+            throw IllegalStateException(lastFailureReason ?: "Native backend unavailable")
         }
 
         val prompt = LlamaPrompt.render(
@@ -117,26 +106,26 @@ class LlamaCppEngine(
                     }
                 }
             } catch (t: Throwable) {
-                lastFallbackReason = t.message ?: t.javaClass.simpleName
-                Log.w(TAG, "Нативная генерация не удалась, откат к локальному слою", t)
+                lastFailureReason = t.message ?: t.javaClass.simpleName
+                Log.e(TAG, "Нативная генерация не удалась", t)
                 if (handle != 0L) {
                     runCatching { nativeFree(handle) }
                     handle = 0L
                 }
-                fallback.generate(messages)
+                throw t
             }
         }
     }
 
     /** Поток токенов JNI; отмена coroutine останавливает native-цикл на следующем шаге. */
     fun generateStream(messages: List<Pair<String, String>>): Flow<String> = channelFlow {
-        lastFallbackReason = null
+        lastFailureReason = null
         val file = modelFile
         if (messages.isEmpty()) return@channelFlow
         if (libraryLoadError != null || file == null) {
             val reason = libraryLoadError?.let { "нативная библиотека недоступна: $it" }
                 ?: "файл модели не найден: ${modelPath ?: "путь не задан"}"
-            lastFallbackReason = reason
+            lastFailureReason = reason
             throw IllegalStateException(reason)
         }
         val prompt = LlamaPrompt.render(messages, systemPrompt, template)
@@ -174,7 +163,7 @@ class LlamaCppEngine(
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 failure = cancel
             } catch (t: Throwable) {
-                lastFallbackReason = t.message ?: t.javaClass.simpleName
+                lastFailureReason = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "Потоковая JNI-генерация не удалась", t)
                 failure = t
             } finally {
@@ -211,7 +200,7 @@ class LlamaCppEngine(
         append(')')
     }
 
-    /** Версия llama.cpp из нативной библиотеки; в stub-сборке вернёт строку «stub». */
+    /** Версия реально загруженной llama.cpp JNI-библиотеки. */
     fun nativeBuildInfo(): String = try {
         if (libraryLoadError != null) "недоступно" else nativeBuildInfoNative()
     } catch (t: Throwable) {
@@ -227,7 +216,7 @@ class LlamaCppEngine(
                 handle, profile.threads, profile.prefillThreads, profile.batch, profile.microBatch,
                 profile.context, profile.gpuLayers, profile.flashAttention
             ) == 0
-        }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
+        }.onFailure { lastFailureReason = it.message ?: it.javaClass.simpleName }
             .getOrDefault(false)
     }
 
@@ -246,7 +235,7 @@ class LlamaCppEngine(
                 handle, profile.cacheTypeK, profile.cacheTypeV,
                 profile.flashAttention, profile.useMmap
             ) == 0
-        }.onFailure { lastFallbackReason = it.message ?: it.javaClass.simpleName }
+        }.onFailure { lastFailureReason = it.message ?: it.javaClass.simpleName }
             .getOrDefault(false)
     }
 
@@ -257,9 +246,9 @@ class LlamaCppEngine(
             ensureHandle(modelFile!!)
             true
         }.onFailure {
-            lastFallbackReason = it.message ?: it.javaClass.simpleName
+            lastFailureReason = it.message ?: it.javaClass.simpleName
             Log.w(TAG, "Native session probe failed", it)
-        }.onSuccess { lastFallbackReason = null }.getOrDefault(false)
+        }.onSuccess { lastFailureReason = null }.getOrDefault(false)
     }
 
     override fun close() {

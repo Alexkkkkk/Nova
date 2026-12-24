@@ -24,7 +24,7 @@
 ## v0.3–v0.6 — собственный локальный AI-слой
 - [x] Локальный GGUF-инференс через llama.cpp (`LlamaCppEngine`, JNI)
 - [x] Импорт GGUF-моделей во внутреннее хранилище приложения
-- [x] Детерминированный fallback `LocalAiEngine` (шаблоны + regex)
+- [x] Детерминированный fallback `LocalAiEngine` (шаблоны + regex; удалён в ветке fix/native-timeout-fallback-honesty)
 - [x] Учебный стек `training/`: nova_lm (RoPE, RMSNorm, SwiGLU, KV-cache), токенизатор, checkpointing
 - [x] Эксперимент PROTEUS: router, hypernetwork, profile, distillation
 - [x] GitHub-интеграция: создание/обновление файла отдельным коммитом через REST API
