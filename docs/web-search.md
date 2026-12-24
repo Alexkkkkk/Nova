@@ -7,7 +7,7 @@ Local GGUF models do not have network access by themselves. Nova performs a web 
 - Use `/search latest Android security bulletin` to explicitly search the web.
 - The local `/run` command is handled separately and is not sent as a web search.
 
-Nova retrieves up to five public results from DuckDuckGo HTML search and passes up to three titles, URLs, and short snippets to the local model. The query is extracted from the explicit search phrase; polite lead-ins are excluded. The model writes the answer and should cite the supplied URLs. Search is best-effort: network errors or blocked search pages do not stop local inference. Queries are limited to 240 characters.
+Nova retrieves up to five public results from DuckDuckGo HTML search and passes up to three titles, URLs, and short snippets to the local model. Search results are kept in a bounded system-context block so prompt trimming does not cut off the user's question. The query is extracted from the explicit search phrase; polite lead-ins are excluded. The model writes the answer and should cite the supplied URLs. Search is best-effort: network errors or blocked search pages do not stop local inference. Queries are limited to 240 characters.
 
 ## Privacy and trust
 
