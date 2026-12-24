@@ -165,6 +165,20 @@ class PromptBudgetTest {
     }
 
     @Test
+    fun keepsSystemContextAndLatestUserQuestionWithinBudget() {
+        val input = listOf(
+            "system" to "Найденные источники: https://example.org и важные факты.",
+            "user" to "Найди в интернете новости о Qwen."
+        )
+
+        val output = PromptBudget.fitHistory(input, budget = 24)
+
+        assertEquals(listOf("system", "user"), output.map { it.first })
+        assertEquals(input.last().second, output.last().second)
+        assertTrue(total(output) <= 24)
+    }
+
+    @Test
     fun githubContextBudgetFitsReadmeSizedText() {
         val readme = "README репозитория. ".repeat(4_000)
 
