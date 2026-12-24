@@ -224,15 +224,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val model = ModelCatalog.byId("qwen25-05b-q4km") ?: return
         val bundledPath = File(app.filesDir, "models/nova-model.gguf").absolutePath
         val manager = ModelManager(app)
-        val downloadedPath = withContext(Dispatchers.IO) {
-            manager.modelFile(model).takeIf(manager::isDownloaded)?.absolutePath
-        }
-        val selectedPath = when {
-            settings.localModelPath == bundledPath -> bundledPath
-            settings.localModelPath == downloadedPath && downloadedPath != null -> downloadedPath
-            ThermalScheduler(app).current().deviceProfile == "snapdragon-680" && downloadedPath != null -> downloadedPath
-            else -> return
-        }
+        val selectedPath = withContext(Dispatchers.IO) {
+            if (ModelFileIntegrity.isBundledModel(File(bundledPath))) {
+                bundledPath
+            } else {
+                manager.modelFile(model).takeIf(manager::isDownloaded)?.absolutePath
+            }
+        } ?: return
         RuntimeDiagnostics.mark(
             app,
             "initialize:autostart-select",
@@ -240,7 +238,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         )
         try {
             localRuntime.initialize(model)
-            if (selectedPath != bundledPath) {
+            if (settings.localModelPath != selectedPath) {
                 settings.localModelPath = selectedPath
                 _localModelPath.value = selectedPath
             }
@@ -425,11 +423,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 localRuntime.initialize(spec)
                 localEngineFailedPath = null
-                val modelPath = if (spec.id == "qwen25-05b-q4km") {
-                    File(getApplication<Application>().filesDir, "models/nova-model.gguf").absolutePath
-                } else {
-                    File(getApplication<Application>().filesDir, "models/${spec.fileName}").absolutePath
+                val app = getApplication<Application>()
+                val bundled = File(app.filesDir, "models/nova-model.gguf")
+                val bundledIsValid = withContext(Dispatchers.IO) {
+                    spec.id == "qwen25-05b-q4km" && ModelFileIntegrity.isBundledModel(bundled)
                 }
+                val modelPath = if (bundledIsValid) bundled.absolutePath else ModelManager(app).modelFile(spec).absolutePath
                 settings.localModelPath = modelPath
                 _localModelPath.value = settings.localModelPath
             } catch (cancel: kotlinx.coroutines.CancellationException) {
