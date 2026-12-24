@@ -24,7 +24,7 @@ import com.nova.app.ai.ModelDiagnosticResult
 import com.nova.app.viewmodel.ChatViewModel
 
 @Composable
-fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit, onImport: () -> Unit) {
+fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit) {
     val state by vm.localAiState.collectAsState()
     val snapshot by vm.runtimeSnapshot.collectAsState()
     val diagnostics by vm.modelDiagnostics.collectAsState()
@@ -96,7 +96,7 @@ fun LocalModelDialog(vm: ChatViewModel, onDismiss: () -> Unit, onImport: () -> U
         confirmButton = {
             TextButton(onClick = onDismiss, enabled = !diagnostics.running) { Text("Закрыть") }
         },
-        dismissButton = { TextButton(onClick = onImport, enabled = !diagnostics.running) { Text("Импортировать GGUF") } }
+        dismissButton = null
     )
 }
 
