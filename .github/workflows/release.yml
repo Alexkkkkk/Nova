@@ -215,7 +215,7 @@ jobs:
           echo "checksum=$CHECKSUM_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.verify.outputs.release_tag }}
           target_commitish: ${{ needs.verify.outputs.release_sha }}
