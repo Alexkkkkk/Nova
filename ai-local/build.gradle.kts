@@ -30,7 +30,7 @@ dependencies {
     // Llamatik: Kotlin API к llama.cpp (streaming, KV-cache сессии, MTP).
     // Maven coordinate зафиксирован явно; SHA-256 реально разрешённого AAR
     // собирается CI в dependency-provenance artifact.
-    implementation("com.llamatik:core:2.6.0")
+    implementation("com.llamatik:core:2.7.0")
 
     // LiteRT-LM: GPU/NPU бэкенды из Google Maven. Версия 0.21.0 — фактический
     // pin проекта; не называем её latest без отдельной проверки upstream.
