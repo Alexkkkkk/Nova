@@ -166,7 +166,7 @@ jobs:
 
       # Reuse the verified immutable model downloaded by CI.
       - name: Cache bundled local GGUF model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: app/src/main/assets/nova-model.gguf
           key: nova-gguf-1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370
